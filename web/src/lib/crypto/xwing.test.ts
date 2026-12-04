@@ -67,11 +67,18 @@ describe('xwing hybrid wrap', () => {
     const badMLKEM = Uint8Array.from(k.publicKey)
     badMLKEM[0] = 0xff
     badMLKEM[1] = 0x0f
+    // Low-order X25519 halves (u = 0 and u = 1): every ECDH against them fails.
+    const lowOrder = Uint8Array.from(k.publicKey)
+    lowOrder.fill(0, 1184)
+    const orderFour = Uint8Array.from(lowOrder)
+    orderFour[1184] = 1
     for (const pub of [
       new Uint8Array(0),
       k.publicKey.slice(1),
       k.publicKey.slice(1184),
       badMLKEM,
+      lowOrder,
+      orderFour,
     ]) {
       await expect(hybridWrap(pub, enc('x'), enc(''))).rejects.toBeInstanceOf(InvalidPublicKeyError)
     }

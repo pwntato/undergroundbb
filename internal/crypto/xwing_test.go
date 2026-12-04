@@ -38,7 +38,9 @@ func TestXWingKeyMatchesStdlibHPKE(t *testing.T) {
 // against crypto/hpke: a ciphertext hpke.Seal makes to our public key carries
 // an X-Wing encapsulation, and the hpke recipient built from our seed opens
 // it. Together with the test above this pins key expansion and the public key
-// layout; the noble vectors pin Encaps/Decaps byte for byte.
+// layout. It cannot check our Decapsulate (crypto/hpke does not expose the
+// shared secret, and Decapsulate accepts any 1120 bytes); the noble vectors
+// pin Encaps/Decaps byte for byte.
 func TestHybridWrapDecapsulatesUnderStdlibHPKE(t *testing.T) {
 	k := mustXWingKey(t)
 	pub, err := hpke.MLKEM768X25519().NewPublicKey(k.PublicKey)
@@ -55,12 +57,6 @@ func TestHybridWrapDecapsulatesUnderStdlibHPKE(t *testing.T) {
 	}
 	if _, err := hpke.Open(priv, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("info"), ct); err != nil {
 		t.Fatalf("crypto/hpke could not open with our seed: %v", err)
-	}
-	// The encapsulation is the first XWingCiphertextSize bytes; our
-	// Decapsulate must accept it (a wrong layout would fail the X25519 parse
-	// or the length check).
-	if _, err := k.Decapsulate(ct[:XWingCiphertextSize]); err != nil {
-		t.Fatalf("Decapsulate on crypto/hpke's encapsulation: %v", err)
 	}
 }
 
@@ -187,12 +183,22 @@ func TestParseXWingPublicKey(t *testing.T) {
 	badMLKEM := append([]byte(nil), k.PublicKey...)
 	badMLKEM[0], badMLKEM[1] = 0xff, 0x0f
 
+	// An all-zero X25519 half is a low-order point: every ECDH against it
+	// fails, so every wrap to the key would fail.
+	lowOrderX25519 := append([]byte(nil), k.PublicKey...)
+	copy(lowOrderX25519[mlkem.EncapsulationKeySize768:], make([]byte, 32))
+	// u = 1 is another of the small-order points (order 4).
+	orderFourX25519 := append([]byte(nil), lowOrderX25519...)
+	orderFourX25519[mlkem.EncapsulationKeySize768] = 1
+
 	for name, b := range map[string][]byte{
-		"empty":           nil,
-		"one byte short":  k.PublicKey[:XWingPublicKeySize-1],
-		"one byte long":   append(append([]byte(nil), k.PublicKey...), 0),
-		"X25519 key only": k.PublicKey[mlkem.EncapsulationKeySize768:],
-		"bad ML-KEM key":  badMLKEM,
+		"low-order X25519 half": lowOrderX25519,
+		"order-4 X25519 half":   orderFourX25519,
+		"empty":                 nil,
+		"one byte short":        k.PublicKey[:XWingPublicKeySize-1],
+		"one byte long":         append(append([]byte(nil), k.PublicKey...), 0),
+		"X25519 key only":       k.PublicKey[mlkem.EncapsulationKeySize768:],
+		"bad ML-KEM key":        badMLKEM,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ParseXWingPublicKey(b); !errors.Is(err, ErrInvalidPublicKey) {

@@ -99,6 +99,16 @@ func XWingKeyFromSeed(seed []byte) (*XWingKey, error) {
 	}, nil
 }
 
+// lowOrderProbe is the fixed X25519 private key parseXWingPublicKey runs its
+// trial ECDH with. It protects nothing; it only has to be a valid scalar.
+var lowOrderProbe = func() *ecdh.PrivateKey {
+	k, err := ecdh.X25519().NewPrivateKey(make([]byte, 32))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
 // xwingPublicKey is a parsed X-Wing public key.
 type xwingPublicKey struct {
 	mlkem  *mlkem.EncapsulationKey768
@@ -108,7 +118,7 @@ type xwingPublicKey struct {
 
 // ParseXWingPublicKey checks that b is a well-formed X-Wing public key: the
 // right length, an ML-KEM-768 encapsulation key that passes FIPS 203's
-// modulus check, and a 32-byte X25519 key. The server calls this before
+// modulus check, and an X25519 key that is not a low-order point. The server calls this before
 // storing a user's wrapping key (#402), so a client is never served a key
 // that every wrap would fail against.
 func ParseXWingPublicKey(b []byte) error {
@@ -126,6 +136,14 @@ func parseXWingPublicKey(b []byte) (*xwingPublicKey, error) {
 	}
 	xpub, err := ecdh.X25519().NewPublicKey(b[mlkem.EncapsulationKeySize768:])
 	if err != nil {
+		return nil, ErrInvalidPublicKey
+	}
+	// NewPublicKey takes any 32 bytes, including a low-order point, against
+	// which every ECDH (and so every wrap) fails. A trial ECDH finds one: the
+	// clamped scalar is a multiple of 8, so the result is all zeros, which
+	// ECDH refuses, exactly when the point is low order. Any fixed private
+	// key will do.
+	if _, err := lowOrderProbe.ECDH(xpub); err != nil {
 		return nil, ErrInvalidPublicKey
 	}
 	return &xwingPublicKey{mlkem: ek, x25519: xpub, raw: b}, nil
