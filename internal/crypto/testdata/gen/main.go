@@ -484,6 +484,19 @@ type inviteMACVector struct {
 	MACHex               string `json:"mac_hex"`
 }
 
+type xwingWrapVector struct {
+	Name            string `json:"name"`
+	SeedHex         string `json:"seed_hex"`
+	PublicKeyHex    string `json:"public_key_hex"`
+	EncapsRandomHex string `json:"encaps_random_hex"`
+	KEMCiphertext   string `json:"kem_ciphertext_hex"`
+	SharedSecretHex string `json:"shared_secret_hex"`
+	PlaintextHex    string `json:"plaintext_hex"`
+	AADHex          string `json:"aad_hex"`
+	NonceHex        string `json:"nonce_hex"`
+	CiphertextHex   string `json:"ciphertext_hex"`
+}
+
 type vectorFile struct {
 	Version              int                          `json:"version"`
 	KDF                  []kdfVector                  `json:"kdf"`
@@ -492,6 +505,7 @@ type vectorFile struct {
 	Signing              []signingVector              `json:"signing"`
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
 	Wrapping             []wrapVector                 `json:"wrapping"`
+	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -668,6 +682,43 @@ func main() {
 			AADHex:            hex.EncodeToString(aad),
 			WrappedNonceHex:   hex.EncodeToString(wrapped.Nonce),
 			WrappedCiphertext: hex.EncodeToString(wrapped.Ciphertext),
+		})
+	}
+
+	// --- X-Wing hybrid wrap (#401) ---
+	// Two recipients, two AADs. The web client checks these with
+	// @noble/post-quantum's ml_kem768_x25519, an implementation independent
+	// of this one, so they pin X-Wing itself as well as our wrap around it.
+	for _, tc := range []struct{ name, label, aad string }{
+		{"member_wrap", "xwing-1", "GROUP#g1:MEMBER#u1:GEN#000004"},
+		{"genkey_link", "xwing-2", "GROUP#g2:GENKEY#000007"},
+	} {
+		k, err := crypto.XWingKeyFromSeed(fixedSeed(tc.label + "-seed"))
+		if err != nil {
+			panic(err)
+		}
+		random := append(fixedSeed(tc.label+"-mlkem-coins"), fixedSeed(tc.label+"-x25519-ephemeral")...)
+		plaintext := fixedSeed(tc.label + "-plaintext")[:crypto.KeySize]
+		nonce := fixedSeed(tc.label + "-nonce")[:crypto.NonceSize]
+		w, err := crypto.HybridWrapDeterministic(k.PublicKey, random, nonce, plaintext, []byte(tc.aad))
+		if err != nil {
+			panic(err)
+		}
+		ss, err := k.Decapsulate(w.KEMCiphertext)
+		if err != nil {
+			panic(err)
+		}
+		out.XWingWrap = append(out.XWingWrap, xwingWrapVector{
+			Name:            tc.name,
+			SeedHex:         hex.EncodeToString(k.Seed),
+			PublicKeyHex:    hex.EncodeToString(k.PublicKey),
+			EncapsRandomHex: hex.EncodeToString(random),
+			KEMCiphertext:   hex.EncodeToString(w.KEMCiphertext),
+			SharedSecretHex: hex.EncodeToString(ss),
+			PlaintextHex:    hex.EncodeToString(plaintext),
+			AADHex:          hex.EncodeToString([]byte(tc.aad)),
+			NonceHex:        hex.EncodeToString(w.Nonce),
+			CiphertextHex:   hex.EncodeToString(w.Ciphertext),
 		})
 	}
 
