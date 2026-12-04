@@ -25,6 +25,7 @@ type vectorFile struct {
 	Signing              []signingVector              `json:"signing"`
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
 	Wrapping             []wrapVector                 `json:"wrapping"`
+	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -113,6 +114,19 @@ type wrapVector struct {
 	AADHex            string `json:"aad_hex"`
 	WrappedNonceHex   string `json:"wrapped_nonce_hex"`
 	WrappedCiphertext string `json:"wrapped_ciphertext_hex"`
+}
+
+type xwingWrapVector struct {
+	Name            string `json:"name"`
+	SeedHex         string `json:"seed_hex"`
+	PublicKeyHex    string `json:"public_key_hex"`
+	EncapsRandomHex string `json:"encaps_random_hex"`
+	KEMCiphertext   string `json:"kem_ciphertext_hex"`
+	SharedSecretHex string `json:"shared_secret_hex"`
+	PlaintextHex    string `json:"plaintext_hex"`
+	AADHex          string `json:"aad_hex"`
+	NonceHex        string `json:"nonce_hex"`
+	CiphertextHex   string `json:"ciphertext_hex"`
 }
 
 type genkeyChainVector struct {
@@ -637,6 +651,52 @@ func TestVectorWrapping(t *testing.T) {
 			}
 			if !bytes.Equal(got, plaintext) {
 				t.Fatalf("Unwrap = %x, want %x", got, plaintext)
+			}
+		})
+	}
+}
+
+// TestVectorXWingWrap checks the X-Wing hybrid wrap (#401) byte for byte:
+// key expansion from the seed, the KEM ciphertext and shared secret under
+// fixed randomness, the AES-GCM ciphertext, and the unwrap.
+func TestVectorXWingWrap(t *testing.T) {
+	v := loadVectors(t)
+	if len(v.XWingWrap) < 2 {
+		t.Fatalf("expected at least 2 xwing_wrap vectors, got %d", len(v.XWingWrap))
+	}
+	for _, tc := range v.XWingWrap {
+		t.Run(tc.Name, func(t *testing.T) {
+			k, err := XWingKeyFromSeed(mustHex(t, tc.SeedHex))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(k.PublicKey); got != tc.PublicKeyHex {
+				t.Fatalf("public key = %s, want %s", got, tc.PublicKeyHex)
+			}
+			aad := mustHex(t, tc.AADHex)
+			w, err := HybridWrapDeterministic(k.PublicKey, mustHex(t, tc.EncapsRandomHex), mustHex(t, tc.NonceHex), mustHex(t, tc.PlaintextHex), aad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(w.KEMCiphertext); got != tc.KEMCiphertext {
+				t.Fatalf("KEM ciphertext = %s, want %s", got, tc.KEMCiphertext)
+			}
+			if got := hex.EncodeToString(w.Ciphertext); got != tc.CiphertextHex {
+				t.Fatalf("ciphertext = %s, want %s", got, tc.CiphertextHex)
+			}
+			ss, err := k.Decapsulate(w.KEMCiphertext)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(ss); got != tc.SharedSecretHex {
+				t.Fatalf("shared secret = %s, want %s", got, tc.SharedSecretHex)
+			}
+			got, err := HybridUnwrap(k, w, aad)
+			if err != nil {
+				t.Fatalf("HybridUnwrap: %v", err)
+			}
+			if hex.EncodeToString(got) != tc.PlaintextHex {
+				t.Fatalf("HybridUnwrap = %x, want %s", got, tc.PlaintextHex)
 			}
 		})
 	}

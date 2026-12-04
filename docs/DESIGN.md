@@ -36,6 +36,20 @@ length-prefixed encoding of the two private scalars only — see `internal/crypt
 (mirrored in `web/src/lib/crypto/keybundle.ts`) and the `key_bundle` test vector; the public keys are
 excluded since they already travel and are stored in plaintext elsewhere.
 
+**Post-quantum wrapping (#401, being built).** X25519 alone falls to a large quantum computer, and a
+wrap copied today could be opened then. So group keys move to **X-Wing**
+(draft-connolly-cfrg-xwing-kem): ML-KEM-768 and X25519 side by side, their shared secrets combined
+with SHA3-256, so a wrap stays confidential as long as either half holds. The wrap around it is the
+same shape as today's: HKDF-SHA256 from the X-Wing shared secret under the info label
+`underground-bb:xwing-wrap:v1` (never the X25519 label), then AES-256-GCM with a fresh random IV and
+the same AAD rules. An X-Wing private key is a 32-byte seed that expands to both halves; the public
+key is 1216 bytes and each wrap carries a 1120-byte KEM ciphertext. The web client uses
+`@noble/post-quantum`'s `ml_kem768_x25519` directly; `internal/crypto/xwing.go` is the Go side of the
+same bytes, checked against noble through the `xwing_wrap` vectors, and its key expansion against Go's own
+`crypto/hpke` X-Wing. Nothing calls it yet: #402 gives accounts the key, #403 switches
+every wrap to it, and prod is wiped before it goes live (#408), so there is no X25519-only data to
+keep reading.
+
 Groups have a symmetric **group key** (AES-256-GCM) that encrypts every post, comment, and reaction,
 and — for private groups — the group's name and description. Each member holds a copy of the group
 key wrapped to their X25519 public key.

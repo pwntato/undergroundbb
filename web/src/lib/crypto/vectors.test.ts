@@ -35,6 +35,8 @@ import {
   type GroupTextField,
 } from './group.js'
 import { bytesToHex, hexToBytes } from './hex.js'
+import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
+import { hybridUnwrap, hybridWrapDeterministic, xwingKeyFromSeed } from './xwing.js'
 import {
   computeInviteMAC,
   deriveInviteMACKey,
@@ -112,6 +114,18 @@ interface VectorFile {
     aad_hex: string
     wrapped_nonce_hex: string
     wrapped_ciphertext_hex: string
+  }[]
+  xwing_wrap: {
+    name: string
+    seed_hex: string
+    public_key_hex: string
+    encaps_random_hex: string
+    kem_ciphertext_hex: string
+    shared_secret_hex: string
+    plaintext_hex: string
+    aad_hex: string
+    nonce_hex: string
+    ciphertext_hex: string
   }[]
   genkey_chain: {
     name: string
@@ -507,6 +521,44 @@ describe('wrapping vectors', () => {
       expect(bytesToHex(wrapped.ciphertext)).toBe(tc.wrapped_ciphertext_hex)
 
       const unwrapped = await unwrap(recipientPriv, wrapped, aad)
+      expect(bytesToHex(unwrapped)).toBe(tc.plaintext_hex)
+    })
+  }
+})
+
+// X-Wing hybrid wrap (#401). The Go side produced these with its own X-Wing
+// (internal/crypto/xwing.go); noble's ml_kem768_x25519 is an independent
+// implementation, so matching here checks X-Wing itself, not only our wrap.
+describe('xwing_wrap vectors', () => {
+  it('has both cases', () => {
+    expect(vectors.xwing_wrap.length).toBeGreaterThanOrEqual(2)
+  })
+  for (const tc of vectors.xwing_wrap) {
+    it(tc.name, async () => {
+      const key = xwingKeyFromSeed(hexToBytes(tc.seed_hex))
+      expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
+
+      const encapsulated = ml_kem768_x25519.encapsulate(
+        key.publicKey,
+        hexToBytes(tc.encaps_random_hex),
+      )
+      expect(bytesToHex(encapsulated.cipherText)).toBe(tc.kem_ciphertext_hex)
+      expect(bytesToHex(encapsulated.sharedSecret)).toBe(tc.shared_secret_hex)
+      const decapsulated = ml_kem768_x25519.decapsulate(hexToBytes(tc.kem_ciphertext_hex), key.seed)
+      expect(bytesToHex(decapsulated)).toBe(tc.shared_secret_hex)
+
+      const aad = hexToBytes(tc.aad_hex)
+      const wrapped = await hybridWrapDeterministic(
+        key.publicKey,
+        hexToBytes(tc.encaps_random_hex),
+        hexToBytes(tc.nonce_hex),
+        hexToBytes(tc.plaintext_hex),
+        aad,
+      )
+      expect(bytesToHex(wrapped.kemCiphertext)).toBe(tc.kem_ciphertext_hex)
+      expect(bytesToHex(wrapped.ciphertext)).toBe(tc.ciphertext_hex)
+
+      const unwrapped = await hybridUnwrap(key, wrapped, aad)
       expect(bytesToHex(unwrapped)).toBe(tc.plaintext_hex)
     })
   }

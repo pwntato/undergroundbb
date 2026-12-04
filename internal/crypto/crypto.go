@@ -6,7 +6,7 @@
 // is verification only — checking Ed25519 signatures over authentication
 // challenges, invites, acceptances and posts against stored public keys.
 //
-// The primitives here (AES-256-GCM, Ed25519, X25519 key wrapping, plus the
+// The primitives here (AES-256-GCM, Ed25519, X25519 and X-Wing key wrapping, plus the
 // SignedPayload and Fingerprint encodings) are checked against fixed vectors
 // in testdata/vectors.json (vectors_test.go, #20). The TypeScript
 // implementation at web/src/lib/crypto (#21, #22) reads this same file
