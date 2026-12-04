@@ -193,13 +193,14 @@ func (k *XWingKey) Decapsulate(ct []byte) ([]byte, error) {
 // public key are left out on purpose; the spec explains why ML-KEM already
 // binds them.
 func xwingCombine(ssM, ssX, ctX, pkX []byte) []byte {
-	h := sha3.New256()
-	h.Write(ssM)
-	h.Write(ssX)
-	h.Write(ctX)
-	h.Write(pkX)
-	h.Write([]byte(xwingLabel))
-	return h.Sum(nil)
+	in := make([]byte, 0, len(ssM)+len(ssX)+len(ctX)+len(pkX)+len(xwingLabel))
+	in = append(in, ssM...)
+	in = append(in, ssX...)
+	in = append(in, ctX...)
+	in = append(in, pkX...)
+	in = append(in, xwingLabel...)
+	sum := sha3.Sum256(in)
+	return sum[:]
 }
 
 // HybridWrapped is a group key (or other secret) wrapped to an X-Wing public

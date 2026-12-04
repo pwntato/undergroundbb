@@ -17,7 +17,7 @@ import {
 const enc = (s: string) => new TextEncoder().encode(s)
 const flip = (b: Uint8Array, i: number) => {
   const c = Uint8Array.from(b)
-  c[i] ^= 1
+  c[i] = (c[i] ?? 0) ^ 1
   return c
 }
 
@@ -47,7 +47,9 @@ describe('xwing hybrid wrap', () => {
       ['AES ciphertext', k, { ...w, ciphertext: flip(w.ciphertext, 0) }, aad],
     ]
     for (const [name, key, wrapped, a] of cases) {
-      await expect(hybridUnwrap(key, wrapped, a), name).rejects.toBeInstanceOf(DecryptionFailedError)
+      await expect(hybridUnwrap(key, wrapped, a), name).rejects.toBeInstanceOf(
+        DecryptionFailedError,
+      )
     }
   })
 
@@ -65,7 +67,12 @@ describe('xwing hybrid wrap', () => {
     const badMLKEM = Uint8Array.from(k.publicKey)
     badMLKEM[0] = 0xff
     badMLKEM[1] = 0x0f
-    for (const pub of [new Uint8Array(0), k.publicKey.slice(1), k.publicKey.slice(1184), badMLKEM]) {
+    for (const pub of [
+      new Uint8Array(0),
+      k.publicKey.slice(1),
+      k.publicKey.slice(1184),
+      badMLKEM,
+    ]) {
       await expect(hybridWrap(pub, enc('x'), enc(''))).rejects.toBeInstanceOf(InvalidPublicKeyError)
     }
   })
@@ -76,7 +83,13 @@ describe('xwing hybrid wrap', () => {
     }
     const k = generateXWingKey()
     await expect(
-      hybridWrapDeterministic(k.publicKey, new Uint8Array(63), new Uint8Array(12), enc('x'), enc('')),
+      hybridWrapDeterministic(
+        k.publicKey,
+        new Uint8Array(63),
+        new Uint8Array(12),
+        enc('x'),
+        enc(''),
+      ),
     ).rejects.toThrow()
   })
 })

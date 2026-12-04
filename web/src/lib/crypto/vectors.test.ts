@@ -538,7 +538,10 @@ describe('xwing_wrap vectors', () => {
       const key = xwingKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
-      const encapsulated = ml_kem768_x25519.encapsulate(key.publicKey, hexToBytes(tc.encaps_random_hex))
+      const encapsulated = ml_kem768_x25519.encapsulate(
+        key.publicKey,
+        hexToBytes(tc.encaps_random_hex),
+      )
       expect(bytesToHex(encapsulated.cipherText)).toBe(tc.kem_ciphertext_hex)
       expect(bytesToHex(encapsulated.sharedSecret)).toBe(tc.shared_secret_hex)
       const decapsulated = ml_kem768_x25519.decapsulate(hexToBytes(tc.kem_ciphertext_hex), key.seed)
