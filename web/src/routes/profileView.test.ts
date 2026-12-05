@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { UserProjection } from '@/lib/api/users'
+import { bytesToBase64 } from '@/lib/crypto/base64'
+import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
 import { bioBytes, bioFits, bioLength, formatMemberSince, profileView } from './profileView'
 
 const user = (over: Partial<UserProjection> = {}): UserProjection => ({
   userId: 'u1',
   username: 'alice',
-  signingPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-  wrappingPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  signingPublicKey: bytesToBase64(fixedSigningKey(1).publicKey),
+  wrappingPublicKey: bytesToBase64(fixedWrappingPublicKey(2)),
   supersededSigningKeys: [],
   keyEpoch: 0,
   ...over,
@@ -34,6 +36,17 @@ describe('profileView', () => {
     expect(v).toMatchObject({ username: 'alice', bio: 'hi', memberSince: '8 November 2026' })
     expect(v.deleted).toBe(false)
     expect(v.fingerprint).toMatch(/^(\d{5}-){11}\d{5}$/)
+  })
+  it('computes no fingerprint for right-sized keys that are not valid (#402, #406)', () => {
+    const smallOrder = fixedSigningKey(1).publicKey
+    smallOrder.fill(0, 0, 32)
+    smallOrder[0] = 1 // the identity point as the Ed25519 half
+    const lowOrder = fixedWrappingPublicKey(2)
+    lowOrder.fill(0, lowOrder.length - 32) // u = 0 as the X25519 half
+    expect(
+      profileView(user({ signingPublicKey: bytesToBase64(smallOrder) })).fingerprint,
+    ).toBeNull()
+    expect(profileView(user({ wrappingPublicKey: bytesToBase64(lowOrder) })).fingerprint).toBeNull()
   })
   it('shows nothing of a deleted account', () => {
     const v = profileView(

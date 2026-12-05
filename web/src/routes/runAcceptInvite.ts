@@ -25,6 +25,7 @@ import type {
 } from '@/lib/api/invites'
 import { base64ToBytes } from '@/lib/crypto/base64'
 import * as ed25519 from '@/lib/crypto/ed25519'
+import { verifyRecord } from '@/lib/crypto/halves'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { inviteCreationPayload } from '@/lib/crypto/invite'
 import type { SignInviteAcceptanceResult } from '@/lib/crypto/worker-protocol'
@@ -73,7 +74,7 @@ export function verifyInvite(
     base64ToBytes(invite.inviterSigningPublicKey),
     invite.expiresAt,
   )
-  const verified = ed25519.verify(
+  const verified = verifyRecord(
     base64ToBytes(invite.inviterSigningPublicKey),
     ed25519.SigningContext.Invite,
     payload,

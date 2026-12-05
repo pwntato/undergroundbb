@@ -24,7 +24,8 @@
 //     indistinguishable from never having verified, which only costs the badge.
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import { lengthPrefixedConcat } from './payload.js'
 import { ownSignerAccepted, type OwnKeyHistory } from './own-history.js'
 import { isUtcDay } from './pin.js'
@@ -128,7 +129,7 @@ export function evaluateVerification(input: EvaluateVerificationInput): Verifica
     record.fingerprint,
     record.signedDay,
   )
-  if (!verify(signer, SigningContext.Verification, payload, signature)) return 'bad-signature'
+  if (!verifyRecord(signer, SigningContext.Verification, payload, signature)) return 'bad-signature'
 
   if (servedFingerprint === null || servedFingerprint !== record.fingerprint) return 'changed'
   return 'verified'

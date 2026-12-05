@@ -8,7 +8,6 @@ import * as ed25519 from '@/lib/crypto/ed25519'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
-import { generateWrappingKey } from '@/lib/crypto/x25519'
 import {
   joinApprovalFailureMessage,
   prepareJoinApproval,
@@ -20,6 +19,7 @@ import {
   type JoinApprovalDeps,
   type RequestToJoinDeps,
 } from './runJoinRequests'
+import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const SELF = '22222222-2222-4222-8222-222222222222'
@@ -29,7 +29,7 @@ const GRANT_REF = 'GRANT#abc'
 const DAY = '2026-11-08'
 const NOW = Date.parse(`${DAY}T12:00:00Z`)
 
-const own = ed25519.generateSigningKey()
+const own = testSigningKey()
 const ownPub = bytesToBase64(own.publicKey)
 
 interface Person {
@@ -39,8 +39,8 @@ interface Person {
   readonly xRaw: Uint8Array
 }
 function person(): Person {
-  const signing = ed25519.generateSigningKey()
-  const wrapping = generateWrappingKey()
+  const signing = testSigningKey()
+  const wrapping = testWrappingKey()
   return {
     signing,
     edB64: bytesToBase64(signing.publicKey),

@@ -90,7 +90,8 @@
 //     Inherent to the day in the sort key; latent until key rotation exists.
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import {
   roleGrantPayload,
   successorClaimPayload,
@@ -305,7 +306,7 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
     !pinMismatch &&
     anchorKey !== null &&
     anchorSig !== null &&
-    verify(
+    verifyRecord(
       anchorKey,
       SigningContext.TrustAnchor,
       trustAnchorPayload(anchor.creatorUserId, anchorKey, groupId),
@@ -383,7 +384,7 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
       if (!keysOnDay(creatorHistory, parsed.day).some((k) => bytesEqual(k, anchorKey))) {
         return reject('anchor key is not a key the creator held on the root day')
       }
-      if (!verify(anchorKey, SigningContext.RoleGrant, payload, sig)) {
+      if (!verifyRecord(anchorKey, SigningContext.RoleGrant, payload, sig)) {
         return reject('root signature does not verify under the anchor key')
       }
       return { valid: true }
@@ -436,7 +437,7 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
     const history = keyHistories.get(g.grantorUserId)
     if (!history) return reject('no key history for grantor')
     for (const key of keysOnDay(history, parsed.day)) {
-      if (verify(key, SigningContext.RoleGrant, payload, sig)) return { valid: true }
+      if (verifyRecord(key, SigningContext.RoleGrant, payload, sig)) return { valid: true }
     }
     return reject('signature does not verify under any key the grantor held on that day')
   }
@@ -505,7 +506,8 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
       d.adminGrantRef,
     )
     for (const key of keysOnDay(history, parsed.day)) {
-      if (verify(key, SigningContext.SuccessorDesignation, payload, sig)) return { valid: true }
+      if (verifyRecord(key, SigningContext.SuccessorDesignation, payload, sig))
+        return { valid: true }
     }
     return reject('designation signature does not verify under any key the admin held that day')
   }
@@ -563,7 +565,7 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
     if (!history) return reject('no key history for the successor')
     const payload = successorClaimPayload(groupId, g.subjectUserId, designationKey, g.sortKey)
     for (const key of keysOnDay(history, parsed.day)) {
-      if (verify(key, SigningContext.SuccessorClaim, payload, sig)) return { valid: true }
+      if (verifyRecord(key, SigningContext.SuccessorClaim, payload, sig)) return { valid: true }
     }
     return reject('claim signature does not verify under any key the successor held that day')
   }
@@ -608,7 +610,7 @@ export function verifyGrantChain(input: GrantChainInput): GrantChainResult {
     const history = keyHistories.get(g.subjectUserId)
     if (!history) return reject('no key history for signer')
     for (const key of keysOnDay(history, day)) {
-      if (verify(key, SigningContext.RoleGrant, payload, sig)) return { valid: true }
+      if (verifyRecord(key, SigningContext.RoleGrant, payload, sig)) return { valid: true }
     }
     return reject('signature does not verify under any key the signer held on that day')
   }

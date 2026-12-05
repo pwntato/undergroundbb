@@ -64,6 +64,26 @@ export function xwingKeyFromSeed(seed: Uint8Array): XWingKey {
 }
 
 /**
+ * True when publicKey is a usable X-Wing public key, by the same rule as Go's
+ * ParseXWingPublicKey: the right length, an ML-KEM-768 half that passes FIPS
+ * 203's modulus check, and an X25519 half that is not a low-order point
+ * (review of #409: a low-order half makes every wrap to its owner fail). A
+ * trial encapsulation checks both halves exactly as hybridWrap would, since
+ * noble refuses either kind of bad key there.
+ */
+export function isValidXWingPublicKey(publicKey: Uint8Array): boolean {
+  if (publicKey.length !== XWING_PUBLIC_KEY_SIZE) {
+    return false
+  }
+  try {
+    ml_kem768_x25519.encapsulate(publicKey)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Wraps plaintext to an X-Wing public key: encapsulate, HKDF-SHA256 the
  * shared secret into an AES-256-GCM key, encrypt under a fresh nonce.
  *

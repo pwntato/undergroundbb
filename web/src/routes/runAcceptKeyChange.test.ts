@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/auth'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { generateSigningKey, sign, SigningContext } from '@/lib/crypto/ed25519'
+import { sign, SigningContext } from '@/lib/crypto/ed25519'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { makeKeyChange } from '@/lib/crypto/own-history.testkit'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
@@ -16,16 +16,17 @@ import {
   wrapEvidenceText,
   type AcceptKeyChangeDeps,
 } from './runAcceptKeyChange'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const X = 'b0000000-0000-4000-8000-000000000002'
 const b64 = bytesToBase64
-const me = generateSigningKey()
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
+const me = testSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
 // The testkit's rotation lists these wrapping keys.
-const WRAP_OLD = new Uint8Array(32).fill(3)
-const WRAP_NEW = new Uint8Array(32).fill(4)
+const WRAP_OLD = fixedWrappingPublicKey(3)
+const WRAP_NEW = fixedWrappingPublicKey(4)
 
 function pinOf(
   key: { publicKey: Uint8Array },
@@ -47,7 +48,7 @@ function pinOf(
 
 const GROUP = 'd0000000-0000-4000-8000-000000000004'
 const ADMIN = 'e0000000-0000-4000-8000-000000000005'
-const adminKey = generateSigningKey()
+const adminKey = testSigningKey()
 const ENTRY: MemberEntry = { userId: X, role: 'member', generation: 3, wrapEpoch: 1 }
 const CTX = { groupId: GROUP, entry: ENTRY }
 
@@ -151,7 +152,7 @@ describe('accepting a key change', () => {
   })
 
   it('does not treat a pin that does not verify as a key change', async () => {
-    const { deps, pinned } = setup({ pin: pinOf(k0, WRAP_OLD, 0, generateSigningKey()) })
+    const { deps, pinned } = setup({ pin: pinOf(k0, WRAP_OLD, 0, testSigningKey()) })
     expect(await runAcceptKeyChange(deps, X, printOfServed())).toEqual({
       ok: false,
       kind: 'pinUnverifiable',
@@ -160,7 +161,7 @@ describe('accepting a key change', () => {
   })
 
   it('reports a failed read of your own key history, not tampering, when a pin does not verify', async () => {
-    const forged = pinOf(k0, WRAP_OLD, 0, generateSigningKey())
+    const forged = pinOf(k0, WRAP_OLD, 0, testSigningKey())
     const { deps } = setup({ pin: forged })
     const failing: AcceptKeyChangeDeps = { ...deps, ownKeyHistoryFailure: async () => 'offline' }
     expect(await prepareAcceptKeyChange(failing, X, CTX)).toEqual({
@@ -196,7 +197,7 @@ describe('accepting a key change', () => {
 
   it('writes nothing when the keys served now are not the ones whose fingerprint was confirmed', async () => {
     const { deps, pinned } = setup()
-    const other = fingerprint(generateSigningKey().publicKey, WRAP_NEW)
+    const other = fingerprint(testSigningKey().publicKey, WRAP_NEW)
     for (const confirmed of [other, '']) {
       expect(await runAcceptKeyChange(deps, X, confirmed)).toEqual({
         ok: false,
@@ -323,7 +324,7 @@ describe('who wrapped their entry (#280)', () => {
   })
 
   it('does not say approved when the server serves a made-up key for the admin the caller pinned', async () => {
-    const forged = generateSigningKey()
+    const forged = testSigningKey()
     const { deps } = withWrapper(async () => ({
       ...adminDetail(),
       signingPublicKey: b64(forged.publicKey),
@@ -355,7 +356,7 @@ describe('who wrapped their entry (#280)', () => {
       wrap: { kind: 'approved', wrapperUserId: ME },
     })
     // A server that serves someone else's key as the caller's own is not believed.
-    const forged = generateSigningKey()
+    const forged = testSigningKey()
     const lying = withWrapper(async () => meDetail(forged))
     const forgedEntry = { ...ENTRY, wrapRecord: recordBy(ME, forged, 'approval') }
     expect(

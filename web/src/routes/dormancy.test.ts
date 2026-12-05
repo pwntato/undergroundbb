@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MemberEntry } from '@/lib/api/groups'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import { generateSigningKey, sign, SigningContext } from '@/lib/crypto/ed25519'
+import { sign, SigningContext } from '@/lib/crypto/ed25519'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { findChanged, findDormant, loadDormancy } from './dormancy'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -19,8 +20,8 @@ function user(id: string, keyEpoch: number, over: Partial<UserProjection> = {}):
   return {
     userId: id,
     username: id.slice(0, 1),
-    signingPublicKey: bytesToBase64(generateSigningKey().publicKey),
-    wrappingPublicKey: bytesToBase64(new Uint8Array(32).fill(5)),
+    signingPublicKey: bytesToBase64(testSigningKey().publicKey),
+    wrappingPublicKey: bytesToBase64(fixedWrappingPublicKey(5)),
     supersededSigningKeys: [],
     keyEpoch,
     ...over,
@@ -130,9 +131,9 @@ describe('loadDormancy', () => {
 })
 
 describe('changed keys (#62)', () => {
-  const me = generateSigningKey()
-  const old = generateSigningKey()
-  const WRAP = new Uint8Array(32).fill(9)
+  const me = testSigningKey()
+  const old = testSigningKey()
+  const WRAP = fixedWrappingPublicKey(9)
 
   /** A pin the caller signed of `key` for `id`, at `keyEpoch`. */
   function pinOf(
@@ -181,7 +182,7 @@ describe('changed keys (#62)', () => {
     ]
     expect([...findChanged(members, users, ME, ctx(pins))]).toEqual([])
     // A pin signed by someone else is tampering, not a key change.
-    const forged = pinOf(BOB, old, 0, generateSigningKey())
+    const forged = pinOf(BOB, old, 0, testSigningKey())
     expect([...findChanged([member(BOB, 1)], usersOf(bob), ME, ctx([forged]))]).toEqual([])
   })
 
@@ -235,7 +236,7 @@ describe('changed keys (#62)', () => {
     // The real history loader resolves null instead of throwing, and without
     // it a pin signed before the caller rotated reads as bad-signature, so the
     // empty set would otherwise look like "nobody changed".
-    const meNew = generateSigningKey()
+    const meNew = testSigningKey()
     const rotatedCaller = {
       ownSigningKey: async () => bytesToBase64(meNew.publicKey),
       listPins: async () => [pinOf(BOB, old, 0)], // signed under the caller's earlier key
@@ -274,7 +275,7 @@ describe('changed keys (#62)', () => {
     // Without the history only a pin signed under the caller's CURRENT key
     // verifies. BOB's pin predates the caller's rotation, so it is dropped;
     // CAROL's was signed under the current key, so her change stays offered.
-    const meNew = generateSigningKey()
+    const meNew = testSigningKey()
     const payload = pinPayload(ME, CAROL, meNew.publicKey, WRAP, [old.publicKey], 0, '2026-10-01')
     const carolPin: PinRecord = {
       pinnedUserId: CAROL,

@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireLivePost, WirePost } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
 import { signedPayload } from '@/lib/crypto/payload'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedPost } from '@/lib/crypto/worker-protocol'
@@ -14,14 +14,15 @@ import {
   type ListPostsDeps,
   type PostView,
 } from './runListPosts'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ME = 'b0000000-0000-4000-8000-000000000002'
 const ALICE = 'c0000000-0000-4000-8000-000000000003'
 const b64 = bytesToBase64
-const me = generateSigningKey()
-const aliceKey = generateSigningKey()
-const WRAP = new Uint8Array(32).fill(5)
+const me = testSigningKey()
+const aliceKey = testSigningKey()
+const WRAP = fixedWrappingPublicKey(5)
 
 const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
 const DETAIL = {
@@ -196,7 +197,7 @@ describe('loadPostsPage', () => {
   })
 
   it('never re-pins over a changed key and does not check a post under it', async () => {
-    const stale = generateSigningKey()
+    const stale = testSigningKey()
     const post = wirePost(ALICE, aliceKey, '2026-10-28')
     const { res, deps } = await load({ posts: [post], pins: [pinOf(ALICE, stale)] })
     const [v] = views(res)
@@ -211,7 +212,7 @@ describe('loadPostsPage', () => {
   })
 
   it('treats a pin that does not verify as unchecked, not as a match', async () => {
-    const forged = pinOf(ALICE, aliceKey, generateSigningKey())
+    const forged = pinOf(ALICE, aliceKey, testSigningKey())
     const { res } = await load({ posts: [wirePost(ALICE, aliceKey, '2026-10-28')], pins: [forged] })
     expect(views(res)[0]!.signature).toMatchObject({ kind: 'unchecked' })
   })
@@ -224,7 +225,7 @@ describe('loadPostsPage', () => {
   })
 
   it('flags a signature that does not verify under the anchored keys', async () => {
-    const imposter = generateSigningKey()
+    const imposter = testSigningKey()
     const forged = wirePost(ALICE, imposter, '2026-10-28')
     const wrongGeneration = wirePost(ALICE, aliceKey, '2026-10-28', { signedGeneration: 3 })
     const { res } = await load({ posts: [forged, wrongGeneration] })
@@ -259,7 +260,7 @@ describe('loadPostsPage', () => {
 
   it('is unchecked when the keys served for you are not the ones you hold', async () => {
     const post = wirePost(ME, me, '2026-10-28')
-    const swapped = detailOf(ME, generateSigningKey(), 'me')
+    const swapped = detailOf(ME, testSigningKey(), 'me')
     const { res } = await load({ posts: [post], users: { [ME]: swapped } })
     expect(views(res)[0]!.signature).toMatchObject({ kind: 'unchecked' })
   })
@@ -283,7 +284,7 @@ describe('loadPostsPage', () => {
   })
 
   it('tries an author again after their keys could not be read, and keeps a changed key refused', async () => {
-    const deps = depsFor({ posts: [], pins: [pinOf(ALICE, generateSigningKey())] })
+    const deps = depsFor({ posts: [], pins: [pinOf(ALICE, testSigningKey())] })
     deps.getUserDetail.mockRejectedValueOnce(new Error('blip'))
     const resolve = makeAuthorResolver(deps)
     expect(await resolve(ALICE)).toMatchObject({ kind: 'unchecked', username: null })

@@ -7,7 +7,6 @@ import { ApiError } from '@/lib/api/auth'
 import type { UserProjection } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
 import { signVerification } from '@/lib/crypto/credential-material'
-import { generateSigningKey } from '@/lib/crypto/ed25519'
 import { buildOwnKeyHistory } from '@/lib/crypto/own-history'
 import { makeKeyChange, rowId } from '@/lib/crypto/own-history.testkit'
 import { fingerprint } from '@/lib/crypto/fingerprint'
@@ -18,18 +17,19 @@ import {
   type LoadVerificationsDeps,
   type VerifyDeps,
 } from './runMemberVerification'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
 const CAROL = 'c0000000-0000-4000-8000-000000000003'
 
-const meKey = generateSigningKey()
+const meKey = testSigningKey()
 const liveKeys = { userId: ME, signingKey: meKey } as unknown as Parameters<
   typeof signVerification
 >[0]
-const wrap = new Uint8Array(32).fill(5)
+const wrap = fixedWrappingPublicKey(5)
 
-function user(id: string, key = generateSigningKey(), wrapping = wrap): UserProjection {
+function user(id: string, key = testSigningKey(), wrapping = wrap): UserProjection {
   return {
     userId: id,
     username: id.slice(0, 1),
@@ -66,7 +66,7 @@ function loadDeps(
 }
 
 describe('loadMemberVerifications after the caller rotated their keys (#62)', () => {
-  const newKey = generateSigningKey()
+  const newKey = testSigningKey()
 
   function rotated(listed: boolean) {
     const bob = user(BOB)
@@ -170,7 +170,7 @@ describe('loadMemberVerifications', () => {
       verifiedUserId: BOB,
       fingerprint: fpOf(bob),
       ...signVerification(
-        { userId: ME, signingKey: generateSigningKey() } as unknown as typeof liveKeys,
+        { userId: ME, signingKey: testSigningKey() } as unknown as typeof liveKeys,
         BOB,
         fpOf(bob),
       ),

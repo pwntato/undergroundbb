@@ -12,6 +12,7 @@ import {
   verifyInvite,
   type RunAcceptInviteDeps,
 } from './runAcceptInvite'
+import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
 
 const INVITE_ID = 'invite-uuid-1'
 const GROUP_ID = 'group-uuid-1'
@@ -27,8 +28,8 @@ function realInvite(opts: { expiresAt?: string; accepted?: boolean } = {}): {
   invite: GetInviteResponse
   inviterFingerprint: string
 } {
-  const signingKey = ed25519.signingKeyFromSeed(new Uint8Array(32).fill(2))
-  const wrappingPub = new Uint8Array(32).fill(3)
+  const signingKey = fixedSigningKey(2)
+  const wrappingPub = fixedWrappingPublicKey(3)
   // Relative to now: a fixed date default is a date bomb (it expired on main).
   const expiresAt =
     opts.expiresAt ??

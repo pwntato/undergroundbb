@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519.js'
+import { SigningContext, sign, type SigningKey } from './ed25519.js'
 import {
   evaluatePin,
   pinPayload,
@@ -12,16 +12,17 @@ import {
   type PinRecord,
   type ServedUserKeys,
 } from './pin.js'
+import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
 const CAROL = 'c0000000-0000-4000-8000-000000000003'
 
-const me = generateSigningKey()
-const bob = generateSigningKey()
-const bobOld = generateSigningKey()
-const wrapA = new Uint8Array(32).fill(7)
-const wrapB = new Uint8Array(32).fill(9)
+const me = testSigningKey()
+const bob = testSigningKey()
+const bobOld = testSigningKey()
+const wrapA = fixedWrappingPublicKey(7)
+const wrapB = fixedWrappingPublicKey(9)
 const b64 = bytesToBase64
 
 const DAY = '2026-10-21'
@@ -171,7 +172,7 @@ describe('evaluatePin', () => {
   })
 
   it('a pin rewritten by the server to match a substituted key is bad-signature', () => {
-    const eve = generateSigningKey()
+    const eve = testSigningKey()
     const forged = { ...makePin({ signer: eve, recordedSigner: me }) }
     expect(run(forged, served(eve, []))).toBe('bad-signature')
   })

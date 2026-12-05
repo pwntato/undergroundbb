@@ -33,7 +33,7 @@ describe('preferences sealing (#366)', () => {
     ).toBeNull()
   })
 
-  it('derives a key that is neither the private key nor the same for two keys', () => {
+  it('derives a key that is neither the seed nor the same for two seeds', () => {
     expect(preferencesKey(key(1))).not.toEqual(key(1))
     expect(preferencesKey(key(1))).not.toEqual(preferencesKey(key(2)))
     expect(preferencesKey(key(1))).toHaveLength(32)
@@ -41,7 +41,7 @@ describe('preferences sealing (#366)', () => {
 
   it('derives exactly this key (a known answer: changing it makes every sealed blob unreadable)', () => {
     expect(bytesToHex(preferencesKey(new Uint8Array(32).fill(1)))).toBe(
-      'f2a0e1725a99b7d98feeb0e3222aac04122c09dbda6cff5718101b0f47f9162f',
+      '5d25e8002595b61cfedd42697d07dfb0f4df14714600cd1ed3011f45a8b809d0',
     )
   })
 
@@ -63,7 +63,7 @@ describe('preferences sealing (#366)', () => {
 
 describe('resealPreferences (key rotation)', () => {
   const keys = (n: number): LiveKeys =>
-    ({ userId: USER, signingKey: {}, wrappingKey: { privateKey: key(n) } }) as unknown as LiveKeys
+    ({ userId: USER, xwingKey: { seed: key(n) } }) as unknown as LiveKeys
 
   it('moves the same text from the old key to the new one', async () => {
     const old = await sealPreferencesUnder(key(1), USER, '{"v":1,"theme":"zine"}')

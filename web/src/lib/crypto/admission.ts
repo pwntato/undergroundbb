@@ -35,7 +35,10 @@
 
 import { base64ToBytes } from './base64.js'
 import { chainCarriesKeys, type OwnKeyHistory } from './own-history.js'
-import { SigningContext, verify } from './ed25519.js'
+import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
+import { SigningContext } from './ed25519.js'
+import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
+import { verifyRecord } from './halves.js'
 import {
   keysOnDay,
   parseSortKey,
@@ -115,8 +118,10 @@ function dayStart(day: string): number | null {
 export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
   const { groupId, record, chain } = input
 
-  const ed = decode(record.inviteeEd25519PublicKey, 32)
-  const x = decode(record.inviteeX25519PublicKey, 32)
+  // The wire names are from before #402/#406: these now carry the invitee's
+  // composite signing key and X-Wing wrapping key (#403 renames them).
+  const ed = decode(record.inviteeEd25519PublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
+  const x = decode(record.inviteeX25519PublicKey, XWING_PUBLIC_KEY_SIZE)
   const sig = decode(record.signature, 64)
   if (ed === null || x === null || sig === null) return reject('the admission record is malformed')
   const day = dayStart(record.day)
@@ -126,7 +131,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
   if (!input.inviteeSigningKeys.some((k) => sameBytes(k, ed))) {
     return reject('the admitted signing key is not one the server serves for this member')
   }
-  const served = decode(input.inviteeWrappingKey, 32)
+  const served = decode(input.inviteeWrappingKey, XWING_PUBLIC_KEY_SIZE)
   if (
     served === null ||
     (!sameBytes(served, x) &&
@@ -173,7 +178,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
     record.generation,
   )
   for (const key of keysOnDay(input.inviterHistory, day)) {
-    if (verify(key, SigningContext.Admission, payload, sig)) return { ok: true }
+    if (verifyRecord(key, SigningContext.Admission, payload, sig)) return { ok: true }
   }
   return reject('the admission signature does not verify under any key the inviter held that day')
 }

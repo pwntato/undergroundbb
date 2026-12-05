@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { generateSigningKey } from './ed25519'
 import { keyChangeEvidence } from './key-change-evidence'
 import { makeKeyChange } from './own-history.testkit'
+import { testSigningKey } from './identity.testkit.js'
 
 const USER = 'b0000000-0000-4000-8000-000000000002'
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
-const k2 = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
+const k2 = testSigningKey()
 const b64 = bytesToBase64
 const pinOf = (key: { publicKey: Uint8Array }, keyEpoch: number) => ({
   signingPublicKeys: [b64(key.publicKey)],

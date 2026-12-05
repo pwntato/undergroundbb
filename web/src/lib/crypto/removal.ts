@@ -19,7 +19,8 @@
 // (fail closed, the same liveness cost the rotation marker's own record has).
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import { rotationRekeyPayload, rotationStartPayload, type RekeyReason } from './group.js'
 
 /** One chain link as served by GET /api/groups/{id}/keychain. */
@@ -126,7 +127,7 @@ export function verifyRemovals(input: VerifyRemovalsInput): RemovalVerdict {
       )
     }
     const payload = rotationStartPayload(groupId, removerUserId, removedUserId, n + 1)
-    if (!keys.some((k) => verify(k, SigningContext.RotationStart, payload, signature))) {
+    if (!keys.some((k) => verifyRecord(k, SigningContext.RotationStart, payload, signature))) {
       return fail(`the signed removal record for generation ${String(n + 1)} does not verify`)
     }
     removedAt.set(removedUserId, n + 1) // ascending n, so the newest wins
@@ -192,7 +193,7 @@ function verifyRekeyLink(
     generation,
     rekeyReason,
   )
-  if (!keys.some((k) => verify(k, SigningContext.RotationRekey, payload, signature))) {
+  if (!keys.some((k) => verifyRecord(k, SigningContext.RotationRekey, payload, signature))) {
     return fail(`the signed re-key record for generation ${String(generation)} does not verify`)
   }
   return null

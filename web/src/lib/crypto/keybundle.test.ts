@@ -4,21 +4,19 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { generateSigningKey } from './ed25519.js'
+import { generateCompositeSigningKey } from './composite.js'
 import {
   decodeKeyBundle,
   encodeKeyBundle,
-  KEY_BUNDLE_VERSION_1,
+  KEY_BUNDLE_VERSION_2,
   MalformedKeyBundleError,
   UnsupportedKeyBundleVersionError,
   type KeyBundle,
 } from './keybundle.js'
-import { generateWrappingKey } from './x25519.js'
+import { generateXWingKey } from './xwing.js'
 
 function fixedBundle(): KeyBundle {
-  const signing = generateSigningKey()
-  const wrapping = generateWrappingKey()
-  return { signingSeed: signing.seed, wrappingPrivateKey: wrapping.privateKey }
+  return { signingSeed: generateCompositeSigningKey().seed, wrappingSeed: generateXWingKey().seed }
 }
 
 describe('encodeKeyBundle / decodeKeyBundle', () => {
@@ -28,17 +26,26 @@ describe('encodeKeyBundle / decodeKeyBundle', () => {
     const decoded = decodeKeyBundle(encoded)
 
     expect(decoded.signingSeed).toEqual(bundle.signingSeed)
-    expect(decoded.wrappingPrivateKey).toEqual(bundle.wrappingPrivateKey)
+    expect(decoded.wrappingSeed).toEqual(bundle.wrappingSeed)
   })
 
   it('starts with the version byte', () => {
     const encoded = encodeKeyBundle(fixedBundle())
-    expect(encoded[0]).toBe(KEY_BUNDLE_VERSION_1)
+    expect(encoded[0]).toBe(KEY_BUNDLE_VERSION_2)
   })
 
   it('rejects an unsupported version byte', () => {
     const encoded = encodeKeyBundle(fixedBundle())
-    encoded[0] = KEY_BUNDLE_VERSION_1 + 1
+    encoded[0] = KEY_BUNDLE_VERSION_2 + 1
+
+    expect(() => decodeKeyBundle(encoded)).toThrow(UnsupportedKeyBundleVersionError)
+  })
+
+  // The pre-post-quantum format is gone, not read as two seeds: prod is
+  // wiped before this ships (#408), so a version 1 blob can only be a mistake.
+  it('rejects a version 1 bundle', () => {
+    const encoded = encodeKeyBundle(fixedBundle())
+    encoded[0] = 1
 
     expect(() => decodeKeyBundle(encoded)).toThrow(UnsupportedKeyBundleVersionError)
   })
@@ -76,48 +83,39 @@ describe('encodeKeyBundle / decodeKeyBundle', () => {
     })
   })
 
-  // Covers the guard added after review found encodeKeyBundle would happily
-  // accept a signingSeed of the wrong size -- e.g. Go's own 64-byte
-  // ed25519.PrivateKey encoding (seed||pubkey), which ed25519.ts's
-  // SigningKey doc comment specifically names as what "cross[es] the wire"
-  // elsewhere in this codebase, making it a plausible mistake for whatever
-  // signup code eventually calls this. Before this guard, that value would
-  // wrap and register successfully and then fail every subsequent login,
-  // undetectably, since the server never sees this plaintext to catch the
-  // mismatch.
+  // A wrong-size seed would wrap and register successfully and then fail
+  // every later login, undetectably, since the server never sees this
+  // plaintext to catch the mismatch.
   describe('rejects wrong-size fields', () => {
     const valid = fixedBundle()
 
-    it('64-byte Go-style signing key instead of the 32-byte seed', () => {
+    it('64-byte signing seed', () => {
       const oversized = new Uint8Array(64)
       oversized.set(valid.signingSeed, 0)
       oversized.set(valid.signingSeed, 32)
       expect(() =>
-        encodeKeyBundle({ signingSeed: oversized, wrappingPrivateKey: valid.wrappingPrivateKey }),
+        encodeKeyBundle({ signingSeed: oversized, wrappingSeed: valid.wrappingSeed }),
       ).toThrow(MalformedKeyBundleError)
     })
 
     it('empty signing seed', () => {
       expect(() =>
-        encodeKeyBundle({
-          signingSeed: new Uint8Array(0),
-          wrappingPrivateKey: valid.wrappingPrivateKey,
-        }),
+        encodeKeyBundle({ signingSeed: new Uint8Array(0), wrappingSeed: valid.wrappingSeed }),
       ).toThrow(MalformedKeyBundleError)
     })
 
-    it('short wrapping key', () => {
+    it('short wrapping seed', () => {
       expect(() =>
         encodeKeyBundle({
           signingSeed: valid.signingSeed,
-          wrappingPrivateKey: valid.wrappingPrivateKey.slice(0, 16),
+          wrappingSeed: valid.wrappingSeed.slice(0, 16),
         }),
       ).toThrow(MalformedKeyBundleError)
     })
 
-    it('empty wrapping key', () => {
+    it('empty wrapping seed', () => {
       expect(() =>
-        encodeKeyBundle({ signingSeed: valid.signingSeed, wrappingPrivateKey: new Uint8Array(0) }),
+        encodeKeyBundle({ signingSeed: valid.signingSeed, wrappingSeed: new Uint8Array(0) }),
       ).toThrow(MalformedKeyBundleError)
     })
   })
@@ -137,6 +135,6 @@ describe('encodeKeyBundle / decodeKeyBundle', () => {
     encoded.fill(0)
 
     expect(decoded.signingSeed).toEqual(bundle.signingSeed)
-    expect(decoded.wrappingPrivateKey).toEqual(bundle.wrappingPrivateKey)
+    expect(decoded.wrappingSeed).toEqual(bundle.wrappingSeed)
   })
 })

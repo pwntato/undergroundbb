@@ -1,7 +1,8 @@
 // The encrypted preferences blob (#366, docs/DESIGN.md, "The user item is mixed"): theme choice and
-// custom themes, sealed under a key derived by HKDF from the X25519 PRIVATE key, so the recovery code
-// (which restores the same private keys) and a password change both leave it readable, and a keypair
-// change is the only thing that does not (the rotation re-seals it for exactly that reason).
+// custom themes, sealed under a key derived by HKDF from the X-Wing SEED (the wrapping private key), so
+// the recovery code (which restores the same seeds) and a password change both leave it readable, and
+// a keypair change is the only thing that does not (the rotation re-seals it for exactly that reason).
+// Symmetric use of a private key, not a wrap to a public key, so it is not exposed to a quantum attacker.
 //
 // The server stores and serves the ciphertext and never opens it. Everything opened here is untrusted
 // text: the caller parses it and runs every theme through validateCustomTheme before any of it can
@@ -14,10 +15,11 @@ import { decrypt, encrypt, DecryptionFailedError, KEY_SIZE } from './aesgcm.js'
 import type { LiveKeys } from './credential-material.js'
 
 /**
- * HKDF's info for the sealing key. Distinct from the label of the key wrap (`x25519-wrap`) so the
- * same private key never yields one key for two purposes.
+ * HKDF's info for the sealing key. Distinct from every other label derived from the same seed (X-Wing
+ * expands it with SHAKE256; nothing else HKDFs it) so the seed never yields one key for two purposes.
+ * v2 derives from the X-Wing seed (#402); v1 derived from the X25519 private key.
  */
-const PREFERENCES_HKDF_INFO = 'underground-bb:preferences:v1'
+const PREFERENCES_HKDF_INFO = 'underground-bb:preferences:v2'
 
 /**
  * The most plaintext sealed. The server accepts 32 KiB of ciphertext (maxPreferencesCiphertextLen)
@@ -41,11 +43,11 @@ export class PreferencesTooLargeError extends Error {
   }
 }
 
-/** The 32-byte sealing key for a given X25519 private key. */
-export function preferencesKey(wrappingPrivateKey: Uint8Array): Uint8Array {
+/** The 32-byte sealing key for a given X-Wing seed. */
+export function preferencesKey(wrappingSeed: Uint8Array): Uint8Array {
   return hkdf(
     sha256,
-    wrappingPrivateKey,
+    wrappingSeed,
     undefined,
     new TextEncoder().encode(PREFERENCES_HKDF_INFO),
     KEY_SIZE,
@@ -58,14 +60,14 @@ export function preferencesAAD(userId: string): Uint8Array {
 }
 
 export async function sealPreferencesUnder(
-  wrappingPrivateKey: Uint8Array,
+  wrappingSeed: Uint8Array,
   userId: string,
   text: string,
 ): Promise<WirePreferencesBlob> {
   const plaintext = new TextEncoder().encode(text)
   if (plaintext.length > MAX_PREFERENCES_BYTES) throw new PreferencesTooLargeError()
   const { nonce, ciphertext } = await encrypt(
-    preferencesKey(wrappingPrivateKey),
+    preferencesKey(wrappingSeed),
     plaintext,
     preferencesAAD(userId),
   )
@@ -74,13 +76,13 @@ export async function sealPreferencesUnder(
 
 /** The sealed text, or null if the blob does not open under this key (wrong key, wrong owner, damaged). */
 export async function openPreferencesUnder(
-  wrappingPrivateKey: Uint8Array,
+  wrappingSeed: Uint8Array,
   userId: string,
   blob: WirePreferencesBlob,
 ): Promise<string | null> {
   try {
     const plaintext = await decrypt(
-      preferencesKey(wrappingPrivateKey),
+      preferencesKey(wrappingSeed),
       base64ToBytes(blob.nonce),
       base64ToBytes(blob.ciphertext),
       preferencesAAD(userId),
@@ -93,24 +95,24 @@ export async function openPreferencesUnder(
 }
 
 export function sealPreferences(keys: LiveKeys, text: string): Promise<WirePreferencesBlob> {
-  return sealPreferencesUnder(keys.wrappingKey.privateKey, keys.userId, text)
+  return sealPreferencesUnder(keys.xwingKey.seed, keys.userId, text)
 }
 
 export function openPreferences(keys: LiveKeys, blob: WirePreferencesBlob): Promise<string | null> {
-  return openPreferencesUnder(keys.wrappingKey.privateKey, keys.userId, blob)
+  return openPreferencesUnder(keys.xwingKey.seed, keys.userId, blob)
 }
 
 /**
- * A rotation's re-seal: open the current blob with the OLD private key, seal the same text under the
+ * A rotation's re-seal: open the current blob with the OLD X-Wing seed, seal the same text under the
  * NEW one. A blob that no longer opens (it would never open again) is replaced by an empty document
  * rather than blocking the rotation, which the server refuses to take without a blob while one exists;
  * the browser's own choice then seeds it again at the next login.
  */
 export async function resealPreferences(
   keys: LiveKeys,
-  newWrappingPrivateKey: Uint8Array,
+  newWrappingSeed: Uint8Array,
   current: WirePreferencesBlob,
 ): Promise<WirePreferencesBlob> {
   const text = (await openPreferences(keys, current)) ?? EMPTY_PREFERENCES_TEXT
-  return sealPreferencesUnder(newWrappingPrivateKey, keys.userId, text)
+  return sealPreferencesUnder(newWrappingSeed, keys.userId, text)
 }

@@ -32,12 +32,13 @@
 // here.
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import { lengthPrefixedConcat } from './payload.js'
 import { ownSignerAccepted, type OwnKeyHistory } from './own-history.js'
 
 const encoder = new TextEncoder()
-const KEY_SIZE = 32
 
 function compareBytes(a: Uint8Array, b: Uint8Array): number {
   const n = Math.min(a.length, b.length)
@@ -124,13 +125,13 @@ function decode(b64: string): Uint8Array | null {
 
 /**
  * Decodes and dedupes a key list; null if any entry is undecodable or not a
- * 32-byte key (the size PUT /api/pins accepts).
+ * composite signing key (the size PUT /api/pins accepts).
  */
 function keySet(keys: readonly string[]): Uint8Array[] | null {
   const out: Uint8Array[] = []
   for (const k of keys) {
     const b = decode(k)
-    if (!b || b.length !== KEY_SIZE) return null
+    if (!b || b.length !== COMPOSITE_PUBLIC_KEY_SIZE) return null
     if (!out.some((o) => bytesEqual(o, b))) out.push(b)
   }
   return out
@@ -206,7 +207,7 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
     pin.keyEpoch,
     pin.signedDay,
   )
-  if (!verify(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
+  if (!verifyRecord(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
 
   // The server is serving keys older than ones this account already saw. No
   // legitimate flow produces that, and accepting it would re-pin the older

@@ -9,6 +9,7 @@ import {
   type CompleteInvitesDeps,
   type OwnMembershipForCompletion,
 } from './runCompleteInvites'
+import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
 
 const USER_ID = 'inviter-uuid-1'
 const GROUP_ID = 'group-uuid-1'
@@ -30,8 +31,8 @@ const OWN_MEMBERSHIP: OwnMembershipForCompletion = {
 
 /** Builds a genuinely-signed PendingInviteCompletion, so acceptance-signature verification is exercised for real. */
 function realPendingInvite(): PendingInviteCompletion {
-  const key = ed25519.signingKeyFromSeed(new Uint8Array(32).fill(4))
-  const x25519Pub = new Uint8Array(32).fill(6)
+  const key = fixedSigningKey(4)
+  const x25519Pub = fixedWrappingPublicKey(6)
   const payload = inviteAcceptancePayload(INVITE_ID, key.publicKey, x25519Pub)
   const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
   return {
@@ -122,7 +123,7 @@ describe('runCompleteInvites', () => {
     const invite = realPendingInvite()
     const tampered: PendingInviteCompletion = {
       ...invite,
-      invitedX25519PublicKey: toBase64(new Uint8Array(32).fill(9)), // different key than what was signed
+      invitedX25519PublicKey: toBase64(fixedWrappingPublicKey(9)), // different key than what was signed
     }
     const deps = makeDeps({
       pendingInviteCompletions: vi.fn().mockResolvedValue({ invites: [tampered] }),

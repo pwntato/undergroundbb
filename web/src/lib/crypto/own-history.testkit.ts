@@ -3,7 +3,9 @@
 // roster behind its digest. Test-only; nothing in the app imports this.
 
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign, type SigningKey } from './ed25519.js'
+import { compositeSign } from './composite.js'
+import { SigningContext } from './ed25519.js'
+import { fixedWrappingPublicKey, type TestSigningKey } from './identity.testkit.js'
 import { keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 import type { WireKeyChange, WireKeyChangeRoster } from './own-history.js'
 
@@ -11,7 +13,7 @@ const b64 = bytesToBase64
 
 /** The wrapping key held after `epoch` rotations: epoch 0 is the original, and each link continues from the one before. */
 export function wrapForEpoch(epoch: number): Uint8Array {
-  return new Uint8Array(32).fill(3 + epoch)
+  return fixedWrappingPublicKey(3 + epoch)
 }
 
 /** The roster id of a row: what rotation lists for it and what ownSignerAccepted looks for. */
@@ -26,8 +28,8 @@ export function rowId(sk: string, signature: Uint8Array): Uint8Array {
  */
 export function makeKeyChange(opts: {
   userId: string
-  from: SigningKey
-  to: SigningKey
+  from: TestSigningKey
+  to: TestSigningKey
   epoch: number
   day: string
   listed?: readonly Uint8Array[]
@@ -58,8 +60,8 @@ export function makeKeyChange(opts: {
       newSigningPublicKey: b64(opts.to.publicKey),
       newWrappingPublicKey: b64(wrapNew),
       rosterDigest: b64(digest),
-      oldSignature: b64(sign(opts.from, SigningContext.KeyRotation, payload)),
-      newSignature: b64(sign(opts.to, SigningContext.KeyRotation, payload)),
+      oldSignature: b64(compositeSign(opts.from.composite, SigningContext.KeyRotation, payload)),
+      newSignature: b64(compositeSign(opts.to.composite, SigningContext.KeyRotation, payload)),
     },
     roster: { keyEpoch: opts.epoch, roster: (opts.served ?? listed).map(b64) },
   }
