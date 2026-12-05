@@ -257,7 +257,7 @@ func rotationBody(t *testing.T, remover registeredUser, gid, subjectID string, g
 	return &removeRotationRequest{
 		Generation:        gen,
 		Link:              wrappedBlob{Nonce: b64(12), Ciphertext: b64(48)},
-		RemoverWrappedKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		RemoverWrappedKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		StartSignature:    base64.StdEncoding.EncodeToString(sig),
 	}
 }

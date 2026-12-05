@@ -45,7 +45,7 @@ func takeOverBody(t *testing.T, f leftFixture, admin registeredUser, gen int64) 
 	return takeOverRotationRequest{
 		Generation:     gen,
 		Link:           wrappedBlob{Nonce: b64(12), Ciphertext: b64(48)},
-		WrappedKey:     wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedKey:     wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		StartSignature: base64.StdEncoding.EncodeToString(sig),
 	}
 }

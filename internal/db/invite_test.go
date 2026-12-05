@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/models"
 )
 
@@ -138,12 +139,12 @@ func TestGetInviteMissingReturnsNil(t *testing.T) {
 
 func testAcceptInviteInput(inviteID, invitedUserID string) AcceptInviteInput {
 	return AcceptInviteInput{
-		InviteID:                inviteID,
-		InvitedUserID:           invitedUserID,
-		InvitedEd25519PublicKey: make([]byte, 32),
-		InvitedX25519PublicKey:  make([]byte, 32),
-		AcceptanceSignature:     []byte("acceptance-signature"),
-		InviteMAC:               []byte("invite-mac-32-bytes-of-filler!!"),
+		InviteID:                 inviteID,
+		InvitedUserID:            invitedUserID,
+		InvitedEd25519PublicKey:  make([]byte, 32),
+		InvitedWrappingPublicKey: make([]byte, 32),
+		AcceptanceSignature:      []byte("acceptance-signature"),
+		InviteMAC:                []byte("invite-mac-32-bytes-of-filler!!"),
 	}
 }
 
@@ -326,9 +327,9 @@ func testCompleteInviteInput(inviteID, groupID, inviterUserID, invitedUserID str
 		InvitedUserID: invitedUserID,
 		Generation:    0,
 		WrappedGroupKey: models.WrappedKey{
-			EphemeralPub: make([]byte, 32),
-			Nonce:        make([]byte, 12),
-			Ciphertext:   []byte("wrapped-group-key"),
+			KEMCiphertext: make([]byte, crypto.XWingCiphertextSize),
+			Nonce:         make([]byte, 12),
+			Ciphertext:    []byte("wrapped-group-key"),
 		},
 		Role: models.RoleMember,
 	}

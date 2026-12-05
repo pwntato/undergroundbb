@@ -176,7 +176,7 @@ func (c *Client) ListHandoffs(ctx context.Context, userID string) ([]models.Hand
 }
 
 // PutHandoffInput is one handoff row. CurrentWrappingKey is the account's
-// current X25519 key as the handler read it.
+// current X-Wing key as the handler read it.
 type PutHandoffInput struct {
 	UserID               string
 	GroupID              string
@@ -467,7 +467,7 @@ type RotateKeysInput struct {
 	SupersededFrom  string
 	SupersededUntil string
 
-	// PreferencesBlob is the preferences re-sealed under the new X25519 key, or
+	// PreferencesBlob is the preferences re-sealed under the new X-Wing key, or
 	// nil when the account has none.
 	PreferencesBlob *models.WrappedBlob
 

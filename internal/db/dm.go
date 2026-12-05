@@ -101,12 +101,12 @@ func dmOutKey(senderID, groupID string) map[string]types.AttributeValue {
 // CreateDMInput is the DM part of CreateGroupInput. The recipient's keys and epoch are the
 // handler's read of their PROFILE; the epoch is checked again in the transaction.
 type CreateDMInput struct {
-	RecipientUserID   string
-	RequestID         string
-	RecipientEd25519  []byte
-	RecipientX25519   []byte
-	RecipientKeyEpoch uint64
-	WrappedGroupKey   models.WrappedKey
+	RecipientUserID            string
+	RequestID                  string
+	RecipientEd25519           []byte
+	RecipientWrappingPublicKey []byte
+	RecipientKeyEpoch          uint64
+	WrappedGroupKey            models.WrappedKey
 	// AdmissionDay and AdmissionSig are the sender's admission of the recipient. Its grant ref is
 	// the sender's root grant (CreateGroupInput.RootGrantSortKey) and its generation 0.
 	AdmissionDay string
@@ -133,17 +133,17 @@ func (c *Client) dmCreateItems(in CreateGroupInput) ([]types.TransactWriteItem, 
 			PK: "GROUP#" + in.GroupID, SK: dmRequestPrefix + dm.RecipientUserID, Type: "DMRequest",
 			GSI1PK: "USER#" + dm.RecipientUserID, GSI1SK: dmRequestPrefix + in.GroupID,
 		},
-		GroupID:           in.GroupID,
-		SenderUserID:      in.CreatorUserID,
-		RecipientUserID:   dm.RecipientUserID,
-		RequestID:         dm.RequestID,
-		RecipientEd25519:  dm.RecipientEd25519,
-		RecipientX25519:   dm.RecipientX25519,
-		RecipientKeyEpoch: dm.RecipientKeyEpoch,
-		WrappedGroupKey:   dm.WrappedGroupKey,
-		AdmissionDay:      dm.AdmissionDay,
-		AdmissionGrantRef: in.RootGrantSortKey,
-		AdmissionSig:      dm.AdmissionSig,
+		GroupID:                    in.GroupID,
+		SenderUserID:               in.CreatorUserID,
+		RecipientUserID:            dm.RecipientUserID,
+		RequestID:                  dm.RequestID,
+		RecipientEd25519:           dm.RecipientEd25519,
+		RecipientWrappingPublicKey: dm.RecipientWrappingPublicKey,
+		RecipientKeyEpoch:          dm.RecipientKeyEpoch,
+		WrappedGroupKey:            dm.WrappedGroupKey,
+		AdmissionDay:               dm.AdmissionDay,
+		AdmissionGrantRef:          in.RootGrantSortKey,
+		AdmissionSig:               dm.AdmissionSig,
 	}
 	reqItem, err := attributevalue.MarshalMap(req)
 	if err != nil {
@@ -299,16 +299,16 @@ func (c *Client) AcceptDM(ctx context.Context, req *models.DMRequest, pairPK str
 		return err
 	}
 	admission := models.Admission{
-		Record:                  models.Record{PK: "GROUP#" + req.GroupID, SK: "ADMISSION#" + req.RecipientUserID, Type: "Admission"},
-		InviteeUserID:           req.RecipientUserID,
-		InviterUserID:           req.SenderUserID,
-		InviteID:                req.RequestID,
-		InviteeEd25519PublicKey: req.RecipientEd25519,
-		InviteeX25519PublicKey:  req.RecipientX25519,
-		InviterGrantRef:         req.AdmissionGrantRef,
-		Day:                     req.AdmissionDay,
-		Generation:              0,
-		Signature:               req.AdmissionSig,
+		Record:                   models.Record{PK: "GROUP#" + req.GroupID, SK: "ADMISSION#" + req.RecipientUserID, Type: "Admission"},
+		InviteeUserID:            req.RecipientUserID,
+		InviterUserID:            req.SenderUserID,
+		InviteID:                 req.RequestID,
+		InviteeEd25519PublicKey:  req.RecipientEd25519,
+		InviteeWrappingPublicKey: req.RecipientWrappingPublicKey,
+		InviterGrantRef:          req.AdmissionGrantRef,
+		Day:                      req.AdmissionDay,
+		Generation:               0,
+		Signature:                req.AdmissionSig,
 	}
 	admissionItem, err := attributevalue.MarshalMap(admission)
 	if err != nil {

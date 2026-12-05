@@ -346,11 +346,6 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, registerResponse{UserID: req.UserID})
 }
 
-// x25519PublicKeySize is X25519's fixed public key width. crypto/ecdh has no
-// exported size constant the way crypto/ed25519 does, so this is named here
-// rather than left as a bare 32.
-const x25519PublicKeySize = 32
-
 // decodeIdentityKeys decodes and checks a user's two public keys wherever a
 // client submits them (register, rotate-keys): the composite Ed25519 +
 // ML-DSA-65 signing key with crypto.ParseCompositePublicKey, and the X-Wing

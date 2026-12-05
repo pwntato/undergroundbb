@@ -12,7 +12,7 @@ import (
 
 // selfWrapRequest is the body of POST /api/groups/{groupId}/rotation/selfwrap:
 // the group's key, as the handoff row holds it, wrapped to the caller's own
-// current X25519 key as their entry point.
+// current X-Wing key as their entry point.
 type selfWrapRequest struct {
 	Generation int64      `json:"generation"`
 	WrappedKey wrappedKey `json:"wrappedKey"`

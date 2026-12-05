@@ -7,7 +7,7 @@
 // challenges, invites, acceptances and posts against stored public keys.
 //
 // The primitives here (AES-256-GCM, Ed25519 and composite Ed25519 + ML-DSA-65
-// signatures, X25519 and X-Wing key wrapping, plus the
+// signatures, X-Wing hybrid key wrapping, plus the
 // SignedPayload and Fingerprint encodings) are checked against fixed vectors
 // in testdata/vectors.json (vectors_test.go, #20). The TypeScript
 // implementation at web/src/lib/crypto (#21, #22) reads this same file

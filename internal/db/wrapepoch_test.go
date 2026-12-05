@@ -178,7 +178,7 @@ func TestRemoveStartRecordsAndChecksTheRemoversEpoch(t *testing.T) {
 				CurrentGeneration: 0,
 				Link:              models.WrappedBlob{Nonce: []byte("N"), Ciphertext: []byte("C")},
 				RemoverKeyEpoch:   epoch,
-				RemoverWrappedKey: models.WrappedKey{EphemeralPub: []byte("E"), Nonce: []byte("N"), Ciphertext: []byte("NEW")},
+				RemoverWrappedKey: models.WrappedKey{KEMCiphertext: []byte("E"), Nonce: []byte("N"), Ciphertext: []byte("NEW")},
 				StartSignature:    []byte("sig"),
 			},
 		}
@@ -212,7 +212,7 @@ func startedRotation(t *testing.T, c *Client) string {
 }
 
 func wrapFor(user string, epoch uint64) MemberRewrap {
-	return MemberRewrap{UserID: user, WrapEpoch: epoch, Wrapped: models.WrappedKey{EphemeralPub: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("W-" + user)}}
+	return MemberRewrap{UserID: user, WrapEpoch: epoch, Wrapped: models.WrappedKey{KEMCiphertext: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("W-" + user)}}
 }
 
 func TestRewrapNeverWrapsToADormantMember(t *testing.T) {

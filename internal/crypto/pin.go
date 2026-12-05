@@ -10,7 +10,7 @@ import (
 // PinPayload builds the canonical byte string a PIN# signature covers -- see
 // docs/DESIGN.md, "Key pinning and verification." A pin is the pinning user's
 // signed record of the key set they saw for another user: the pinned user's
-// current X25519 wrapping key and every Ed25519 signing key that user has
+// current X-Wing wrapping key and every Ed25519 signing key that user has
 // held (current and superseded), as a set.
 //
 // The pinner's own uuid and the pinned uuid are both signed, so a pin cannot

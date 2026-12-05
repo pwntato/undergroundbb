@@ -18,8 +18,8 @@ func approveRekeyBody(t *testing.T, admin registeredUser, gid, memberID string, 
 	return approveRekeyRequest{
 		Generation:       gen,
 		Link:             wrappedBlob{Nonce: b64(12), Ciphertext: b64(48)},
-		WrappedKey:       wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
-		MemberWrappedKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedKey:       wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
+		MemberWrappedKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		MemberKeyEpoch:   kep,
 		StartSignature:   base64.StdEncoding.EncodeToString(sig),
 	}

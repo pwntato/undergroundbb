@@ -48,7 +48,7 @@ func InviteCreationPayload(inviteID, groupID string, inviterPublicKey []byte, ex
 // InviteAcceptancePayload builds the canonical byte string the invitee signs
 // at step 2 of the invite handshake -- see docs/DESIGN.md, "Invites -- the
 // signed handshake": "Verifies the inviter's signature, then signs
-// {invite_id, ed25519_pub, x25519_pub} with their own key." Binding the
+// {invite_id, ed25519_pub, wrapping_pub} with their own key." Binding the
 // invite id is what ties this acceptance to one specific invite rather than
 // any invite the same invitee might sign for; binding both of the invitee's
 // own current public keys is what step 3 (the inviter's client) verifies
@@ -61,18 +61,18 @@ func InviteCreationPayload(inviteID, groupID string, inviterPublicKey []byte, ex
 // for one another regardless of sharing a context, since Verify checks the
 // message bytes too); verify it the same way. Same length-prefixed
 // encoding, same permanent-lockout warning.
-func InviteAcceptancePayload(inviteID string, invitedEd25519PublicKey, invitedX25519PublicKey []byte) []byte {
+func InviteAcceptancePayload(inviteID string, invitedEd25519PublicKey, invitedWrappingPublicKey []byte) []byte {
 	fields := [][]byte{
 		[]byte(inviteID),
 		invitedEd25519PublicKey,
-		invitedX25519PublicKey,
+		invitedWrappingPublicKey,
 	}
 	return lengthPrefixedConcat(fields)
 }
 
 // inviteMACInfo labels HKDF's info parameter (alongside inviteID) with the
-// operation deriving the key, matching hkdfInfo's own reasoning in
-// x25519.go: without a label, a key derived here would collide with one
+// operation deriving the key, matching hybridWrapInfo's own reasoning in
+// xwing.go: without a label, a key derived here would collide with one
 // derived from the same seed for any other purpose. Must match
 // web/src/lib/crypto/invite.ts's INVITE_MAC_INFO exactly.
 const inviteMACInfo = "underground-bb:invite-mac:v1"
@@ -80,7 +80,7 @@ const inviteMACInfo = "underground-bb:invite-mac:v1"
 // DeriveInviteMACKey derives the per-invite MAC key k that binds step 2's
 // acceptance to whoever holds the invite link, closing the gap plain
 // signature verification leaves open: InviteAcceptancePayload proves the
-// invitee's Ed25519/X25519 keys are consistent with EACH OTHER, but every
+// invitee's signing/wrapping keys are consistent with EACH OTHER, but every
 // value the inviter's client checks it against (the keys and the
 // signature) arrives in the same server response, so a malicious server
 // can mint its own keypair, sign its own InviteAcceptancePayload, and pass
@@ -89,8 +89,7 @@ const inviteMACInfo = "underground-bb:invite-mac:v1"
 // k is HKDF-SHA256(inviterSigningSeed, info = inviteMACInfo || inviteID,
 // length 32), computed from the INVITER's own long-term Ed25519 seed --
 // never stored anywhere, and re-derivable by the inviter's own client on
-// any future login purely from (seed, inviteID), exactly like
-// deriveWrappingKey's own no-storage reasoning. The invite link's URL
+// any future login purely from (seed, inviteID). The invite link's URL
 // fragment carries k itself (base64url, alongside the fingerprint) --
 // browsers never transmit a URL fragment to any server, so the one party
 // who can compute MAC_k is the one party who was actually handed the link.

@@ -44,7 +44,7 @@ type User struct {
 
 	// SigningPublicKey is the user's current Ed25519 public key, raw bytes.
 	SigningPublicKey []byte `dynamodbav:"SigningPublicKey"`
-	// WrappingPublicKey is the user's current X25519 public key, raw bytes.
+	// WrappingPublicKey is the user's current X-Wing public key, raw bytes.
 	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
 
 	// SupersededSigningKeys holds prior Ed25519 public keys with the interval
@@ -60,12 +60,12 @@ type User struct {
 	// only applies going forward. See docs/DESIGN.md, "The Argon2id
 	// parameters are m=64 MiB, t=3, p=1."
 	Argon2Params Argon2Params `dynamodbav:"Argon2Params"`
-	// WrappedPrivateKeys is the AES-256-GCM-wrapped Ed25519 + X25519 private
+	// WrappedPrivateKeys is the AES-256-GCM-wrapped composite signing + X-Wing private
 	// keys, opaque ciphertext the server stores and serves but never opens.
 	WrappedPrivateKeys WrappedBlob `dynamodbav:"WrappedPrivateKeys"`
 
 	// PreferencesBlob is the encrypted theme/font preferences, sealed under a
-	// key derived from the user's X25519 private key rather than the
+	// key derived from the user's X-Wing seed rather than the
 	// password -- see docs/DESIGN.md, so preferences survive a password
 	// change or recovery. Absent at signup; a fresh account has no
 	// preferences to encrypt yet.
@@ -178,31 +178,29 @@ type Argon2Params struct {
 // ciphertext (tag appended, per crypto.Encrypt's convention). The server
 // stores and serves it but has no way to open it -- it holds no key that
 // could. Used where the wrapping key is derived directly (Argon2id from a
-// password or recovery code) rather than via X25519 ECDH -- see
-// WrappedKey's own doc comment for why an ECIES wrap needs a third field
+// password or recovery code) rather than via a KEM -- see
+// WrappedKey's own doc comment for why a hybrid wrap needs a third field
 // this type does not have.
 type WrappedBlob struct {
 	Nonce      []byte `dynamodbav:"Nonce"`
 	Ciphertext []byte `dynamodbav:"Ciphertext"`
 }
 
-// WrappedKey is an opaque X25519-ECIES-wrapped payload -- crypto.Wrap's
-// output (crypto.Wrapped), stored exactly as produced: an ephemeral X25519
-// public key alongside the AES-256-GCM nonce and ciphertext. Distinct from
-// WrappedBlob because unwrapping an ECIES wrap needs the ephemeral public
-// key from THIS SPECIFIC wrap to redo the ECDH -- crypto.Unwrap's own doc
-// comment is explicit that "the returned Wrapped value carries the
-// ephemeral public key alongside the nonce and ciphertext -- it is
-// everything Unwrap needs." WrappedBlob's two fields are correct for
+// WrappedKey is an opaque hybrid X-Wing wrap -- crypto.HybridWrap's output
+// (crypto.HybridWrapped), stored exactly as produced: the X-Wing KEM
+// ciphertext (ML-KEM-768 + X25519, crypto.XWingCiphertextSize bytes)
+// alongside the AES-256-GCM nonce and ciphertext. Distinct from WrappedBlob
+// because unwrapping needs the KEM ciphertext from THIS SPECIFIC wrap to
+// decapsulate the shared secret. WrappedBlob's two fields are correct for
 // WrappedPrivateKeys and RecoveryWrappedPrivateKeys, where the wrapping key
-// comes directly from Argon2id and no ECDH (and therefore no ephemeral
-// keypair) is ever involved -- conflating the two here would silently drop
-// the one field an ECIES unwrap cannot function without. Used for
-// Membership.WrappedGroupKey and every future GENKEY# chain link.
+// comes directly from Argon2id and no KEM is involved -- conflating the two
+// here would silently drop the one field an unwrap cannot function without.
+// Used for Membership.WrappedGroupKey and every other wrap to a user's
+// X-Wing key. There is no X25519-only wrap format (#403).
 type WrappedKey struct {
-	EphemeralPub []byte `dynamodbav:"EphemeralPub"`
-	Nonce        []byte `dynamodbav:"Nonce"`
-	Ciphertext   []byte `dynamodbav:"Ciphertext"`
+	KEMCiphertext []byte `dynamodbav:"KEMCiphertext"`
+	Nonce         []byte `dynamodbav:"Nonce"`
+	Ciphertext    []byte `dynamodbav:"Ciphertext"`
 }
 
 // Recovery is the USER#<uuid> / RECOVERY item -- a second copy of the
@@ -472,14 +470,14 @@ type DMPair struct {
 type DMRequest struct {
 	Record
 
-	GroupID           string     `dynamodbav:"GroupID"`
-	SenderUserID      string     `dynamodbav:"SenderUserID"`
-	RecipientUserID   string     `dynamodbav:"RecipientUserID"`
-	RequestID         string     `dynamodbav:"RequestID"`
-	RecipientEd25519  []byte     `dynamodbav:"RecipientEd25519"`
-	RecipientX25519   []byte     `dynamodbav:"RecipientX25519"`
-	RecipientKeyEpoch uint64     `dynamodbav:"RecipientKeyEpoch"`
-	WrappedGroupKey   WrappedKey `dynamodbav:"WrappedGroupKey"`
+	GroupID                    string     `dynamodbav:"GroupID"`
+	SenderUserID               string     `dynamodbav:"SenderUserID"`
+	RecipientUserID            string     `dynamodbav:"RecipientUserID"`
+	RequestID                  string     `dynamodbav:"RequestID"`
+	RecipientEd25519           []byte     `dynamodbav:"RecipientEd25519"`
+	RecipientWrappingPublicKey []byte     `dynamodbav:"RecipientWrappingPublicKey"`
+	RecipientKeyEpoch          uint64     `dynamodbav:"RecipientKeyEpoch"`
+	WrappedGroupKey            WrappedKey `dynamodbav:"WrappedGroupKey"`
 	// Admission is the sender's signed record (Signature, Day, InviterGrantRef, Generation); the
 	// invitee fields repeat the keys above.
 	AdmissionDay      string `dynamodbav:"AdmissionDay"`
@@ -522,10 +520,10 @@ type Membership struct {
 	// generation a brand-new group has.
 	Generation int64 `dynamodbav:"Generation"`
 
-	// WrappedGroupKey is this member's own ECIES-wrapped copy of the group
+	// WrappedGroupKey is this member's own hybrid-wrapped copy of the group
 	// key at Generation, per MemberWrapAAD (group id + member uuid +
 	// generation number) -- a WrappedKey, not a WrappedBlob, since unwrapping
-	// an ECIES wrap needs the ephemeral public key from this specific wrap
+	// a hybrid wrap needs the KEM ciphertext from this specific wrap
 	// (WrappedKey's own doc comment). This member's MEMBER# item is the only
 	// place their wrapped entry point to the group key lives -- there is no
 	// second copy on META (db.CreateGroupInput.GenerationKeyWrapped's own
@@ -689,14 +687,14 @@ type Invite struct {
 	// bearer token bound to exactly one accepter rather than a permissive
 	// multi-use join link (a different object this schema does not have).
 	InvitedUserID string `dynamodbav:"InvitedUserID,omitempty"`
-	// InvitedEd25519PublicKey and InvitedX25519PublicKey are the keys the
+	// InvitedEd25519PublicKey and InvitedWrappingPublicKey are the keys the
 	// invitee signed in AcceptanceSignature -- what step 3 wraps the group
 	// key to, never a key the server could otherwise offer unilaterally.
-	InvitedEd25519PublicKey []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
-	InvitedX25519PublicKey  []byte `dynamodbav:"InvitedX25519PublicKey,omitempty"`
+	InvitedEd25519PublicKey  []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
+	InvitedWrappingPublicKey []byte `dynamodbav:"InvitedWrappingPublicKey,omitempty"`
 	// AcceptanceSignature is the invitee's Ed25519 signature (crypto.Sign
 	// under crypto.ContextInvite, over crypto.InviteAcceptancePayload) over
-	// {invite_id, ed25519_pub, x25519_pub} -- what step 3 verifies before
+	// {invite_id, ed25519_pub, wrapping_pub} -- what step 3 verifies before
 	// ever wrapping the group key to the keys named above. Stored (rather
 	// than only checked once at accept time and discarded) so step 3's
 	// completion query can re-verify it independently, the same
@@ -732,7 +730,7 @@ type Invite struct {
 // docs/DESIGN.md's schema table ("blank GSI1PK/GSI1SK").
 //
 // Duplicates GroupID, InvitedUserID, InvitedEd25519PublicKey,
-// InvitedX25519PublicKey and AcceptanceSignature off the INVITE# row rather
+// InvitedWrappingPublicKey and AcceptanceSignature off the INVITE# row rather
 // than requiring a second read to fetch them -- step 3's completion query
 // already has to read this row to discover the invite exists at all, and
 // everything it needs to wrap the group key and write the membership is
@@ -754,14 +752,14 @@ type SentInvite struct {
 	// parsing.
 	InviteID string `dynamodbav:"InviteID"`
 
-	// InvitedUserID, InvitedEd25519PublicKey, InvitedX25519PublicKey and
+	// InvitedUserID, InvitedEd25519PublicKey, InvitedWrappingPublicKey and
 	// AcceptanceSignature are empty/nil until acceptance, then set together
 	// in the same TransactWriteItems that sets INVITE#<iid>'s own copies --
 	// see db.AcceptInvite.
-	InvitedUserID           string `dynamodbav:"InvitedUserID,omitempty"`
-	InvitedEd25519PublicKey []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
-	InvitedX25519PublicKey  []byte `dynamodbav:"InvitedX25519PublicKey,omitempty"`
-	AcceptanceSignature     []byte `dynamodbav:"AcceptanceSignature,omitempty"`
+	InvitedUserID            string `dynamodbav:"InvitedUserID,omitempty"`
+	InvitedEd25519PublicKey  []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
+	InvitedWrappingPublicKey []byte `dynamodbav:"InvitedWrappingPublicKey,omitempty"`
+	AcceptanceSignature      []byte `dynamodbav:"AcceptanceSignature,omitempty"`
 	// InviteMAC duplicates Invite.InviteMAC -- see that field's own doc
 	// comment. This is the copy PendingInviteCompletions actually reads
 	// (this row, not INVITE#<iid>, is what step 3's discovery query
@@ -802,7 +800,7 @@ type Pin struct {
 	// SigningPublicKeys is the pinned user's Ed25519 key set as the pinner saw
 	// it: current and superseded, as a set (order is not significant).
 	SigningPublicKeys [][]byte `dynamodbav:"SigningPublicKeys"`
-	// WrappingPublicKey is the pinned user's current X25519 key.
+	// WrappingPublicKey is the pinned user's current X-Wing key.
 	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
 	// PinnerSigningPublicKey is the key Signature was made under. Untrusted on
 	// read: a client verifies only under its own current key and treats any
@@ -845,7 +843,7 @@ type Verification struct {
 // older generation (docs/DESIGN.md, "GENKEY# items carry no TTL").
 //
 // Wrapped is AES-256-GCM under the new group key (a WrappedBlob, not a
-// WrappedKey: no ECDH is involved), with AAD binding group id and generation.
+// WrappedKey: no KEM is involved), with AAD binding group id and generation.
 //
 // RemoverUserID, RemovedUserID and StartSignature are the signed record of the
 // removal that minted generation n+1 (crypto.RotationStartPayload for
@@ -919,11 +917,11 @@ type Admission struct {
 	Record
 
 	// InviteeUserID is duplicated off the sort key so a listing reads it directly.
-	InviteeUserID           string `dynamodbav:"InviteeUserID"`
-	InviterUserID           string `dynamodbav:"InviterUserID"`
-	InviteID                string `dynamodbav:"InviteID"`
-	InviteeEd25519PublicKey []byte `dynamodbav:"InviteeEd25519PublicKey"`
-	InviteeX25519PublicKey  []byte `dynamodbav:"InviteeX25519PublicKey"`
+	InviteeUserID            string `dynamodbav:"InviteeUserID"`
+	InviterUserID            string `dynamodbav:"InviterUserID"`
+	InviteID                 string `dynamodbav:"InviteID"`
+	InviteeEd25519PublicKey  []byte `dynamodbav:"InviteeEd25519PublicKey"`
+	InviteeWrappingPublicKey []byte `dynamodbav:"InviteeWrappingPublicKey"`
 	// InviterGrantRef is the sort key of the inviter's own current grant when
 	// they signed.
 	InviterGrantRef string `dynamodbav:"InviterGrantRef"`
@@ -971,10 +969,10 @@ type JoinRequest struct {
 	GroupID         string `dynamodbav:"GroupID"`
 	RequesterUserID string `dynamodbav:"RequesterUserID"`
 	// Status is JoinRequestPending or JoinRequestDenied.
-	Status           string `dynamodbav:"Status"`
-	Ed25519PublicKey []byte `dynamodbav:"Ed25519PublicKey"`
-	X25519PublicKey  []byte `dynamodbav:"X25519PublicKey"`
-	Signature        []byte `dynamodbav:"Signature"`
+	Status            string `dynamodbav:"Status"`
+	Ed25519PublicKey  []byte `dynamodbav:"Ed25519PublicKey"`
+	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
+	Signature         []byte `dynamodbav:"Signature"`
 }
 
 // SuccessorDesignation is the GROUP#<gid> / DESIGNATION#<admin uuid>#<day>#<rand>
@@ -1028,7 +1026,7 @@ type KeyChange struct {
 }
 
 // Handoff is the USER#<uuid> / HANDOFF#<groupId> item (#62): a group's current
-// key wrapped to the user's NEW X25519 key before rotate-keys, so the user's
+// key wrapped to the user's NEW X-Wing key before rotate-keys, so the user's
 // self re-key survives a closed tab (docs/DESIGN.md, "The self re-key must
 // survive a closed tab"). Ciphertext only. No TTL, ever: the rows of a
 // committed rotation are the only copy of the key a sole admin can still
@@ -1040,7 +1038,7 @@ type Handoff struct {
 	// Generation is the generation WrappedGroupKey holds, the group's newest
 	// GENKEY# link when the row was written (crypto.HandoffWrapAAD binds it).
 	Generation int64 `dynamodbav:"Generation"`
-	// NewWrappingPublicKey is the X25519 key WrappedGroupKey is wrapped to.
+	// NewWrappingPublicKey is the X-Wing key WrappedGroupKey is wrapped to.
 	NewWrappingPublicKey []byte     `dynamodbav:"NewWrappingPublicKey"`
 	WrappedGroupKey      WrappedKey `dynamodbav:"WrappedGroupKey"`
 }

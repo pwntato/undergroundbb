@@ -64,8 +64,8 @@ type CreateGroupInput struct {
 	RevocationMode string // models.RevocationRotating or models.RevocationOpen
 	ExpirationDays int64  // 0 means "never expire"
 
-	// GenerationKeyWrapped is the group's Generation 0 key, ECIES-wrapped to
-	// the creator's own X25519 public key -- stored on the creator's own
+	// GenerationKeyWrapped is the group's Generation 0 key, hybrid-wrapped to
+	// the creator's own X-Wing public key -- stored on the creator's own
 	// MEMBER# item (models.Membership.WrappedGroupKey) as their entry point
 	// to the group key. Not duplicated onto META (PR #142 review): the only
 	// reader of a member's wrapped key is that member, via their own

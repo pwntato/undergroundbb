@@ -14,7 +14,7 @@ import (
 )
 
 // SetPreferences replaces PROFILE.PreferencesBlob (#366) with ciphertext the
-// server never opens. The blob is sealed under a key derived from the X25519
+// server never opens. The blob is sealed under a key derived from the X-Wing
 // private key, so a write sealed under a key a rotation has since replaced
 // would be unreadable: the write is conditioned on the KeyEpoch the client
 // sealed for, and a mismatch is ErrKeyEpochStale (the client reloads). A

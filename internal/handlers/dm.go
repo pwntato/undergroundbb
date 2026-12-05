@@ -22,7 +22,7 @@ type dmRequestBody struct {
 	RecipientUserID string `json:"recipientUserId"`
 	// RequestID is a fresh UUID the sender picks; it is signed into the admission (the invite-id slot).
 	RequestID string `json:"requestId"`
-	// WrappedGroupKey is the Generation 0 group key wrapped to the recipient's X25519 key.
+	// WrappedGroupKey is the Generation 0 group key wrapped to the recipient's X-Wing key.
 	WrappedGroupKey wrappedKey `json:"wrappedGroupKey"`
 	// Admission is the sender's signed admission of the recipient, over the recipient's keys as
 	// the server supplied them (the TOFU moment), with the sender's root grant as its grant ref
@@ -121,14 +121,14 @@ func (h *Handler) dmCreateInput(w http.ResponseWriter, r *http.Request, req *cre
 		return nil, false
 	}
 	return &db.CreateDMInput{
-		RecipientUserID:   body.RecipientUserID,
-		RequestID:         body.RequestID,
-		RecipientEd25519:  recipient.SigningPublicKey,
-		RecipientX25519:   recipient.WrappingPublicKey,
-		RecipientKeyEpoch: recipient.KeyEpoch,
-		WrappedGroupKey:   wrapped,
-		AdmissionDay:      body.Admission.Day,
-		AdmissionSig:      sig,
+		RecipientUserID:            body.RecipientUserID,
+		RequestID:                  body.RequestID,
+		RecipientEd25519:           recipient.SigningPublicKey,
+		RecipientWrappingPublicKey: recipient.WrappingPublicKey,
+		RecipientKeyEpoch:          recipient.KeyEpoch,
+		WrappedGroupKey:            wrapped,
+		AdmissionDay:               body.Admission.Day,
+		AdmissionSig:               sig,
 	}, true
 }
 
@@ -155,28 +155,28 @@ func writeDMCreateError(w http.ResponseWriter, err error) bool {
 }
 
 type dmIncomingEntry struct {
-	GroupID           string     `json:"groupId"`
-	SenderUserID      string     `json:"senderUserId"`
-	RequestID         string     `json:"requestId"`
-	RecipientEd25519  string     `json:"recipientEd25519PublicKey"`
-	RecipientX25519   string     `json:"recipientX25519PublicKey"`
-	WrappedGroupKey   wrappedKey `json:"wrappedGroupKey"`
-	AdmissionDay      string     `json:"admissionDay"`
-	AdmissionGrantRef string     `json:"admissionGrantRef"`
-	AdmissionSig      string     `json:"admissionSignature"`
+	GroupID                    string     `json:"groupId"`
+	SenderUserID               string     `json:"senderUserId"`
+	RequestID                  string     `json:"requestId"`
+	RecipientEd25519           string     `json:"recipientEd25519PublicKey"`
+	RecipientWrappingPublicKey string     `json:"recipientWrappingPublicKey"`
+	WrappedGroupKey            wrappedKey `json:"wrappedGroupKey"`
+	AdmissionDay               string     `json:"admissionDay"`
+	AdmissionGrantRef          string     `json:"admissionGrantRef"`
+	AdmissionSig               string     `json:"admissionSignature"`
 }
 
 func dmIncomingOf(q *models.DMRequest) dmIncomingEntry {
 	return dmIncomingEntry{
-		GroupID:          q.GroupID,
-		SenderUserID:     q.SenderUserID,
-		RequestID:        q.RequestID,
-		RecipientEd25519: encodeBase64(q.RecipientEd25519),
-		RecipientX25519:  encodeBase64(q.RecipientX25519),
+		GroupID:                    q.GroupID,
+		SenderUserID:               q.SenderUserID,
+		RequestID:                  q.RequestID,
+		RecipientEd25519:           encodeBase64(q.RecipientEd25519),
+		RecipientWrappingPublicKey: encodeBase64(q.RecipientWrappingPublicKey),
 		WrappedGroupKey: wrappedKey{
-			EphemeralPub: encodeBase64(q.WrappedGroupKey.EphemeralPub),
-			Nonce:        encodeBase64(q.WrappedGroupKey.Nonce),
-			Ciphertext:   encodeBase64(q.WrappedGroupKey.Ciphertext),
+			KEMCiphertext: encodeBase64(q.WrappedGroupKey.KEMCiphertext),
+			Nonce:         encodeBase64(q.WrappedGroupKey.Nonce),
+			Ciphertext:    encodeBase64(q.WrappedGroupKey.Ciphertext),
 		},
 		AdmissionDay:      q.AdmissionDay,
 		AdmissionGrantRef: q.AdmissionGrantRef,
@@ -247,7 +247,7 @@ func (h *Handler) acceptDM(w http.ResponseWriter, r *http.Request) {
 		WriteInternalError(w, r, err, "could not open the direct message")
 		return
 	}
-	if string(self.SigningPublicKey) != string(req.RecipientEd25519) || string(self.WrappingPublicKey) != string(req.RecipientX25519) {
+	if string(self.SigningPublicKey) != string(req.RecipientEd25519) || string(self.WrappingPublicKey) != string(req.RecipientWrappingPublicKey) {
 		WriteErrorWithCode(w, http.StatusConflict, "your keys changed since this message was sent; decline it and message them yourself (they can also withdraw it and send it again)", "keys_changed")
 		return
 	}

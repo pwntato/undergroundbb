@@ -10,7 +10,7 @@ import (
 
 func approveRekeyInput(g, admin, member string, cur int64, adminKep, memberKep uint64) ApproveRekeyInput {
 	k := func(tag string) models.WrappedKey {
-		return models.WrappedKey{EphemeralPub: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte(tag)}
+		return models.WrappedKey{KEMCiphertext: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte(tag)}
 	}
 	return ApproveRekeyInput{
 		GroupID: g, AdminUserID: admin, MemberUserID: member, CurrentGeneration: cur,

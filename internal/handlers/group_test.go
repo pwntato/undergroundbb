@@ -72,7 +72,7 @@ func signedCreateGroupRequest(t *testing.T, user registeredUser) createGroupRequ
 		},
 		RevocationMode:       "rotating",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     rootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),
@@ -201,7 +201,7 @@ func TestCreateGroupRejectsStaleGrantDay(t *testing.T) {
 		DescriptionCiphertext: wrappedBlob{Nonce: b64(12), Ciphertext: b64(32)},
 		RevocationMode:        "rotating",
 		ExpirationDays:        30,
-		GroupKeyWrapped:       wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:       wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature:  base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:      staleSortKey,
 		RootGrantSignature:    base64.StdEncoding.EncodeToString(grantSig),
@@ -295,7 +295,7 @@ func TestCreateGroupRejectsSignatureFromAnotherUser(t *testing.T) {
 		DescriptionCiphertext: wrappedBlob{Nonce: b64(12), Ciphertext: b64(32)},
 		RevocationMode:        "rotating",
 		ExpirationDays:        30,
-		GroupKeyWrapped:       wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:       wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature:  base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:      rootGrantSortKey,
 		RootGrantSignature:    base64.StdEncoding.EncodeToString(grantSig),
@@ -440,7 +440,7 @@ func TestCreateGroupRejectsExcessiveExpirationDays(t *testing.T) {
 }
 
 // TestCreateGroupRejectsWrongSizeGroupKeyCiphertext covers
-// wrappedGroupKeyCiphertextSize: an ECIES-wrapped 32-byte group key under
+// wrappedGroupKeyCiphertextSize: a hybrid-wrapped 32-byte group key under
 // AES-GCM is always exactly 48 bytes, so any other length is a client that
 // wrapped the wrong thing, not a legitimate wrap of unusual size.
 func TestCreateGroupRejectsWrongSizeGroupKeyCiphertext(t *testing.T) {
@@ -484,7 +484,7 @@ func TestCreateGroupPublicRejectsWhitespaceOnlyName(t *testing.T) {
 		NamePlaintext:        "   ", // whitespace only -- must be rejected like empty
 		RevocationMode:       "open",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     rootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),
@@ -543,7 +543,7 @@ func TestCreateGroupPublicRejectsCiphertextFields(t *testing.T) {
 		NameCiphertext:       wrappedBlob{Nonce: b64(12), Ciphertext: b64(32)}, // should not be here
 		RevocationMode:       "open",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     rootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),
@@ -582,7 +582,7 @@ func TestCreateGroupPublicRequiresName(t *testing.T) {
 		NamePlaintext:        "", // missing -- required for a public group
 		RevocationMode:       "open",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     rootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),
@@ -625,7 +625,7 @@ func TestCreateGroupPublicSuccess(t *testing.T) {
 		DescriptionPlaintext: "We read books",
 		RevocationMode:       "open",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     rootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),
@@ -713,7 +713,7 @@ func TestListGroupsReturnsPublicAndPrivate(t *testing.T) {
 		DescriptionPlaintext: "We read books",
 		RevocationMode:       "open",
 		ExpirationDays:       30,
-		GroupKeyWrapped:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		GroupKeyWrapped:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		TrustAnchorSignature: base64.StdEncoding.EncodeToString(anchorSig),
 		RootGrantSortKey:     publicRootGrantSortKey,
 		RootGrantSignature:   base64.StdEncoding.EncodeToString(grantSig),

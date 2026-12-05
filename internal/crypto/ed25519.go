@@ -46,7 +46,7 @@ const (
 	// member whose removal began it (#178).
 	ContextRotationStart SigningContext = "underground-bb:rotation-start:v1"
 	// ContextRotationRekey signs the start of a re-key: a rotation that
-	// removes no one and exists to bring one member's entry to a new X25519
+	// removes no one and exists to bring one member's entry to a new X-Wing
 	// key (#62). It is its own context, not a field of ContextRotationStart's
 	// payload, so no signature made for a removal can be read as a re-key.
 	ContextRotationRekey SigningContext = "underground-bb:rotation-rekey:v1"

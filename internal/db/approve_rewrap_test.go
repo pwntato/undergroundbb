@@ -28,7 +28,7 @@ func setMemberGeneration(t *testing.T, c *Client, groupID, userID string, gen in
 func approveInput(g, approver, member string, gen int64, kep uint64) ApproveRewrapInput {
 	return ApproveRewrapInput{
 		GroupID: g, ApproverUserID: approver, MemberUserID: member, Generation: gen, KeyEpoch: kep,
-		Wrapped: models.WrappedKey{EphemeralPub: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("A-" + member)},
+		Wrapped: models.WrappedKey{KEMCiphertext: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("A-" + member)},
 	}
 }
 

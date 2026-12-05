@@ -57,8 +57,8 @@ const maxCreateGroupBodyBytes = 32 * 1024
 // createGroupRequest is the wire shape of POST /api/groups. See
 // docs/DESIGN.md, "Groups" and "Roles and the chain of trust."
 //
-// The client generates the group key, wraps it to its own X25519 public key
-// (crypto.Wrap), and signs both the trust anchor (crypto.TrustAnchorPayload
+// The client generates the group key, wraps it to its own X-Wing public key
+// (crypto.HybridWrap), and signs both the trust anchor (crypto.TrustAnchorPayload
 // under crypto.ContextTrustAnchor) and the self-signed root role grant
 // (crypto.RoleGrantPayload under crypto.ContextRoleGrant, with an empty
 // grantorGrantRef -- see models.RoleGrant's own doc comment on why the root
@@ -105,11 +105,11 @@ type createGroupRequest struct {
 	// omitted field decodes to 0.
 	ExpirationDays int64 `json:"expirationDays"`
 
-	// GroupKeyWrapped is the Generation 0 group key, ECIES-wrapped
-	// (crypto.Wrap) to the creator's own X25519 public key -- their own
+	// GroupKeyWrapped is the Generation 0 group key, hybrid-wrapped
+	// (crypto.HybridWrap) to the creator's own X-Wing public key -- their own
 	// WrappingPublicKey, already on file from registration, not resent here.
 	// A wrappedKey, not a wrappedBlob -- see models.WrappedKey's own doc
-	// comment for why an ECIES wrap needs the ephemeral public key as a
+	// comment for why a hybrid wrap needs the KEM ciphertext as a
 	// third field alongside nonce/ciphertext.
 	GroupKeyWrapped wrappedKey `json:"groupKeyWrapped"`
 
@@ -399,23 +399,22 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ed25519SignatureSize is Ed25519's fixed signature width -- named here for
-// the same reason x25519PublicKeySize is named in register.go rather than
-// left as a bare 64, since crypto/ed25519 has no exported constant this
-// package already imports under a shorter name.
+// ed25519SignatureSize is Ed25519's fixed signature width -- named here
+// rather than left as a bare 64, since crypto/ed25519 has no exported
+// constant this package already imports under a shorter name.
 const ed25519SignatureSize = 64
 
 // inviteMACSize is HMAC-SHA256's fixed output width -- crypto.ComputeInviteMAC's
 // return length, named for the same reason ed25519SignatureSize is.
 const inviteMACSize = 32
 
-// wrappedGroupKeyCiphertextSize is the exact byte width of an ECIES-wrapped
+// wrappedGroupKeyCiphertextSize is the exact byte width of a hybrid-wrapped
 // group key's ciphertext: crypto.KeySize (32, the group key being wrapped)
 // plus AES-GCM's 16-byte authentication tag, always exactly 48 bytes for a
 // well-formed wrap -- there is no variable-length plaintext here the way a
 // group's name or description ciphertext has (maxGroupCiphertextLen's own
 // reasoning). An exact check catches a client that wrapped the wrong thing
-// (PR #142 review), the same reasoning ephemeralPub and nonce already get
+// (PR #142 review), the same reasoning kemCiphertext and nonce already get
 // exact-length checks for in decodeWrappedKey.
 const wrappedGroupKeyCiphertextSize = crypto.KeySize + 16
 
@@ -462,23 +461,24 @@ func decodeGroupCiphertext(b wrappedBlob, field string) (models.WrappedBlob, err
 	return decoded, nil
 }
 
-// wrappedKey is the wire shape of an X25519-ECIES wrap (crypto.Wrapped) --
-// the ephemeralPub field wrappedBlob does not carry, needed to ever unwrap
-// it again. See models.WrappedKey's own doc comment.
+// wrappedKey is the wire shape of a hybrid X-Wing wrap (crypto.HybridWrapped,
+// #403) -- the kemCiphertext field wrappedBlob does not carry, needed to ever
+// unwrap it again. See models.WrappedKey's own doc comment.
 type wrappedKey struct {
-	EphemeralPub string `json:"ephemeralPub"`
-	Nonce        string `json:"nonce"`
-	Ciphertext   string `json:"ciphertext"`
+	KEMCiphertext string `json:"kemCiphertext"`
+	Nonce         string `json:"nonce"`
+	Ciphertext    string `json:"ciphertext"`
 }
 
-// decodeWrappedKey decodes an ECIES-wrapped field, the models.WrappedKey
-// counterpart of decodeWrappedBlob. ephemeralPub is validated to exactly
-// x25519PublicKeySize, matching every other X25519 public key field this
-// package decodes (e.g. registerRequest.WrappingPublicKey).
+// decodeWrappedKey decodes a hybrid-wrapped field, the models.WrappedKey
+// counterpart of decodeWrappedBlob. kemCiphertext must be exactly
+// crypto.XWingCiphertextSize, so a wrap made the old X25519-only way (a
+// 32-byte ephemeral key) is refused (#403): there is no X25519-only wrap
+// format any more, on the wire or in the table.
 func decodeWrappedKey(k wrappedKey) (models.WrappedKey, error) {
-	ephemeralPub, err := decodeBase64Field(k.EphemeralPub, x25519PublicKeySize, x25519PublicKeySize)
+	kemCiphertext, err := decodeBase64Field(k.KEMCiphertext, crypto.XWingCiphertextSize, crypto.XWingCiphertextSize)
 	if err != nil {
-		return models.WrappedKey{}, fieldError("ephemeralPub: " + err.Error())
+		return models.WrappedKey{}, fieldError("kemCiphertext: " + err.Error())
 	}
 	nonce, err := decodeBase64Field(k.Nonce, crypto.NonceSize, crypto.NonceSize)
 	if err != nil {
@@ -488,7 +488,7 @@ func decodeWrappedKey(k wrappedKey) (models.WrappedKey, error) {
 	if err != nil {
 		return models.WrappedKey{}, fieldError("ciphertext: " + err.Error())
 	}
-	return models.WrappedKey{EphemeralPub: ephemeralPub, Nonce: nonce, Ciphertext: ciphertext}, nil
+	return models.WrappedKey{KEMCiphertext: kemCiphertext, Nonce: nonce, Ciphertext: ciphertext}, nil
 }
 
 // encodeWrappedBlob is decodeWrappedBlob's inverse -- issue #35 is the
@@ -507,9 +507,9 @@ func encodeWrappedBlob(b models.WrappedBlob) wrappedBlob {
 // this shape.
 func encodeWrappedKey(k models.WrappedKey) wrappedKey {
 	return wrappedKey{
-		EphemeralPub: base64.StdEncoding.EncodeToString(k.EphemeralPub),
-		Nonce:        base64.StdEncoding.EncodeToString(k.Nonce),
-		Ciphertext:   base64.StdEncoding.EncodeToString(k.Ciphertext),
+		KEMCiphertext: base64.StdEncoding.EncodeToString(k.KEMCiphertext),
+		Nonce:         base64.StdEncoding.EncodeToString(k.Nonce),
+		Ciphertext:    base64.StdEncoding.EncodeToString(k.Ciphertext),
 	}
 }
 

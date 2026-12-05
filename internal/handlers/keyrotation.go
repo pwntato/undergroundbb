@@ -399,7 +399,7 @@ func (h *Handler) checkHandoffs(w http.ResponseWriter, r *http.Request, userID s
 }
 
 // handoffRequest is the wire shape of PUT /api/account/rotation-handoff/{groupId}:
-// the group's current key (at Generation) wrapped to the NEW X25519 key with
+// the group's current key (at Generation) wrapped to the NEW X-Wing key with
 // crypto.HandoffWrapAAD.
 type handoffRequest struct {
 	Generation           int64      `json:"generation"`
@@ -558,9 +558,9 @@ func (h *Handler) listHandoffs(w http.ResponseWriter, r *http.Request) {
 			Generation:           row.Generation,
 			NewWrappingPublicKey: enc(row.NewWrappingPublicKey),
 			WrappedGroupKey: wrappedKey{
-				EphemeralPub: enc(row.WrappedGroupKey.EphemeralPub),
-				Nonce:        enc(row.WrappedGroupKey.Nonce),
-				Ciphertext:   enc(row.WrappedGroupKey.Ciphertext),
+				KEMCiphertext: enc(row.WrappedGroupKey.KEMCiphertext),
+				Nonce:         enc(row.WrappedGroupKey.Nonce),
+				Ciphertext:    enc(row.WrappedGroupKey.Ciphertext),
 			},
 		})
 	}

@@ -348,12 +348,12 @@ var ErrInviteAlreadyAccepted = errors.New("db: invite already accepted")
 type AcceptInviteInput struct {
 	InviteID string
 
-	InvitedUserID           string
-	InvitedEd25519PublicKey []byte
-	InvitedX25519PublicKey  []byte
+	InvitedUserID            string
+	InvitedEd25519PublicKey  []byte
+	InvitedWrappingPublicKey []byte
 	// AcceptanceSignature is crypto.Sign(inviteePriv, ContextInvite,
 	// crypto.InviteAcceptancePayload(inviteID, invitedEd25519PublicKey,
-	// invitedX25519PublicKey)). Verified by the handler before this call,
+	// invitedWrappingPublicKey)). Verified by the handler before this call,
 	// alongside CreationSignature -- see AcceptInvite's own doc comment.
 	AcceptanceSignature []byte
 	// InviteMAC is MAC_k(the same payload AcceptanceSignature covers) --
@@ -418,13 +418,13 @@ func (c *Client) AcceptInvite(ctx context.Context, in AcceptInviteInput) error {
 			"PK": &types.AttributeValueMemberS{Value: "INVITE#" + in.InviteID},
 			"SK": &types.AttributeValueMemberS{Value: "META"},
 		},
-		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedX25519PublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk"),
+		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk"),
 		ConditionExpression:      aws.String("attribute_not_exists(InvitedUserID)"),
 		ExpressionAttributeNames: map[string]string{"#TTL": "TTL"},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":uid":    &types.AttributeValueMemberS{Value: in.InvitedUserID},
 			":ed":     &types.AttributeValueMemberB{Value: in.InvitedEd25519PublicKey},
-			":x":      &types.AttributeValueMemberB{Value: in.InvitedX25519PublicKey},
+			":x":      &types.AttributeValueMemberB{Value: in.InvitedWrappingPublicKey},
 			":sig":    &types.AttributeValueMemberB{Value: in.AcceptanceSignature},
 			":mac":    &types.AttributeValueMemberB{Value: in.InviteMAC},
 			":ttl":    &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", sweepTTL)},
@@ -453,13 +453,13 @@ func (c *Client) AcceptInvite(ctx context.Context, in AcceptInviteInput) error {
 			"PK": &types.AttributeValueMemberS{Value: "USER#" + invite.InviterUserID},
 			"SK": &types.AttributeValueMemberS{Value: "SENT#" + in.InviteID},
 		},
-		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedX25519PublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd"),
+		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd"),
 		ConditionExpression:      aws.String("attribute_exists(PK)"),
 		ExpressionAttributeNames: map[string]string{"#TTL": "TTL"},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":uid": &types.AttributeValueMemberS{Value: in.InvitedUserID},
 			":ed":  &types.AttributeValueMemberB{Value: in.InvitedEd25519PublicKey},
-			":x":   &types.AttributeValueMemberB{Value: in.InvitedX25519PublicKey},
+			":x":   &types.AttributeValueMemberB{Value: in.InvitedWrappingPublicKey},
 			":sig": &types.AttributeValueMemberB{Value: in.AcceptanceSignature},
 			":mac": &types.AttributeValueMemberB{Value: in.InviteMAC},
 			":ttl": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", sweepTTL)},
@@ -587,8 +587,8 @@ type CompleteInviteInput struct {
 	// Generation and WrappedGroupKey are the invitee's own entry point to
 	// the group key, exactly like CreateGroupInput.GenerationKeyWrapped --
 	// wrapped client-side (the inviter's browser, which alone holds the
-	// group key in plaintext) to the invitee's signed X25519 public key,
-	// per docs/DESIGN.md: "wraps the group key to the X25519 key that was
+	// group key in plaintext) to the invitee's signed X-Wing public key,
+	// per docs/DESIGN.md: "wraps the group key to the X-Wing key that was
 	// signed in step 2 -- never to a key the server offers unilaterally."
 	Generation      int64
 	WrappedGroupKey models.WrappedKey
