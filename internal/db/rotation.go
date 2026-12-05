@@ -341,13 +341,25 @@ func (c *Client) ListGenerationKeys(ctx context.Context, groupID string, from, t
 		return nil, -1, fmt.Errorf("db: unmarshal generation keys: %w", err)
 	}
 	next = -1
-	if len(links) > limit {
+	switch {
+	case len(links) > limit:
 		n, err := ParseGenKeySortKey(links[limit].SK)
 		if err != nil {
 			return nil, -1, err
 		}
 		links = links[:limit]
 		next = n
+	case len(out.LastEvaluatedKey) > 0 && len(links) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large links can fill a page short of limit+1; resume
+		// just after the last one returned (a missing generation is simply absent).
+		n, err := ParseGenKeySortKey(links[len(links)-1].SK)
+		if err != nil {
+			return nil, -1, err
+		}
+		if n < to {
+			next = n + 1
+		}
 	}
 	return links, next, nil
 }

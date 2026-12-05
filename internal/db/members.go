@@ -53,9 +53,15 @@ func (c *Client) listMembers(ctx context.Context, groupID, afterUserID string, l
 		return nil, "", fmt.Errorf("db: unmarshal members: %w", err)
 	}
 	next := ""
-	if len(members) > limit {
+	switch {
+	case len(members) > limit:
 		members = members[:limit]
 		next = strings.TrimPrefix(members[limit-1].SK, "MEMBER#")
+	case len(out.LastEvaluatedKey) > 0 && len(members) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = strings.TrimPrefix(members[len(members)-1].SK, "MEMBER#")
 	}
 	return members, next, nil
 }
@@ -250,9 +256,15 @@ func (c *Client) ListAdmissions(ctx context.Context, groupID, afterSortKey strin
 		return nil, "", fmt.Errorf("db: unmarshal admissions: %w", err)
 	}
 	next := ""
-	if len(rows) > limit {
+	switch {
+	case len(rows) > limit:
 		rows = rows[:limit]
 		next = rows[limit-1].SK
+	case len(out.LastEvaluatedKey) > 0 && len(rows) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = rows[len(rows)-1].SK
 	}
 	return rows, next, nil
 }
@@ -288,9 +300,15 @@ func (c *Client) ListGrants(ctx context.Context, groupID, afterSortKey string, l
 		return nil, "", fmt.Errorf("db: unmarshal grants: %w", err)
 	}
 	next := ""
-	if len(grants) > limit {
+	switch {
+	case len(grants) > limit:
 		grants = grants[:limit]
 		next = grants[limit-1].SK
+	case len(out.LastEvaluatedKey) > 0 && len(grants) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = grants[len(grants)-1].SK
 	}
 	return grants, next, nil
 }

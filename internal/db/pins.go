@@ -71,9 +71,15 @@ func (c *Client) ListPins(ctx context.Context, pinnerID, afterPinnedUserID strin
 		return nil, "", fmt.Errorf("db: unmarshal pins: %w", err)
 	}
 	next := ""
-	if len(pins) > limit {
+	switch {
+	case len(pins) > limit:
 		pins = pins[:limit]
 		next = pins[limit-1].SK[len("PIN#"):]
+	case len(out.LastEvaluatedKey) > 0 && len(pins) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = pins[len(pins)-1].SK[len("PIN#"):]
 	}
 	return pins, next, nil
 }
