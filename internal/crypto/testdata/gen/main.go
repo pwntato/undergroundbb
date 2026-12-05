@@ -497,6 +497,21 @@ type xwingWrapVector struct {
 	CiphertextHex   string `json:"ciphertext_hex"`
 }
 
+type compositeSignatureVector struct {
+	Name                string `json:"name"`
+	SeedHex             string `json:"seed_hex"`
+	PublicKeyHex        string `json:"public_key_hex"`
+	Context             string `json:"context"`
+	MessageHex          string `json:"message_hex"`
+	CompositeMessageHex string `json:"composite_message_hex"`
+	SignatureHex        string `json:"signature_hex"`
+}
+
+type compositeRefusedKeyVector struct {
+	Name         string `json:"name"`
+	PublicKeyHex string `json:"public_key_hex"`
+}
+
 type vectorFile struct {
 	Version              int                          `json:"version"`
 	KDF                  []kdfVector                  `json:"kdf"`
@@ -506,6 +521,8 @@ type vectorFile struct {
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
 	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
+	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
+	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -720,6 +737,65 @@ func main() {
 			NonceHex:        hex.EncodeToString(w.Nonce),
 			CiphertextHex:   hex.EncodeToString(w.Ciphertext),
 		})
+	}
+
+	// --- Composite Ed25519 + ML-DSA-65 signature (#405) ---
+	// The ML-DSA half is signed deterministically so the bytes are fixed;
+	// production signing is hedged. The web suite checks these against
+	// noble's ed25519 and ml_dsa65, independent implementations.
+	for _, tc := range []struct {
+		name, label string
+		ctx         crypto.SigningContext
+		message     []byte
+	}{
+		{"post", "composite-1", crypto.ContextPost, []byte("a post payload")},
+		{"login_challenge", "composite-2", crypto.ContextLoginChallenge, fixedSeed("composite-2-nonce")},
+	} {
+		k, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(tc.label + "-seed"))
+		if err != nil {
+			panic(err)
+		}
+		sig, err := crypto.CompositeSignDeterministic(k, tc.ctx, tc.message)
+		if err != nil {
+			panic(err)
+		}
+		out.CompositeSignature = append(out.CompositeSignature, compositeSignatureVector{
+			Name:                tc.name,
+			SeedHex:             hex.EncodeToString(k.Seed),
+			PublicKeyHex:        hex.EncodeToString(k.PublicKey),
+			Context:             string(tc.ctx),
+			MessageHex:          hex.EncodeToString(tc.message),
+			CompositeMessageHex: hex.EncodeToString(crypto.CompositeMessage(tc.ctx, tc.message)),
+			SignatureHex:        hex.EncodeToString(sig),
+		})
+	}
+
+	// --- Composite public keys both sides must refuse (review of #410) ---
+	// A real ML-DSA-65 half with an Ed25519 half that is small order or not
+	// canonically encoded. Go's ParseCompositePublicKey and the web's
+	// isValidCompositePublicKey must both refuse every one.
+	{
+		k, err := crypto.CompositeSigningKeyFromSeed(fixedSeed("composite-refused-seed"))
+		if err != nil {
+			panic(err)
+		}
+		for _, tc := range []struct{ name, edHex string }{
+			{"identity", "0100000000000000000000000000000000000000000000000000000000000000"},
+			{"order_2", "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+			{"order_4", "0000000000000000000000000000000000000000000000000000000000000000"},
+			{"order_8", "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"},
+			{"identity_noncanonical", "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+			{"large_order_noncanonical", "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+		} {
+			ed, err := hex.DecodeString(tc.edHex)
+			if err != nil {
+				panic(err)
+			}
+			out.CompositeRefusedKey = append(out.CompositeRefusedKey, compositeRefusedKeyVector{
+				Name:         tc.name,
+				PublicKeyHex: hex.EncodeToString(append(ed, k.PublicKey[32:]...)),
+			})
+		}
 	}
 
 	// --- Credential wrap AAD (#30) ---

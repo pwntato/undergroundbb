@@ -117,7 +117,7 @@ jobs:
         if: needs.detect.outputs.go == 'true'
         uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.12.0
+          version: v2.15.0
 
       # #391: fails when the toolchain or a module has a known vulnerability that our code
       # reaches. The vulnerability database is fetched live, so this goes red whenever Go

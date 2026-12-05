@@ -26,6 +26,8 @@ type vectorFile struct {
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
 	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
+	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
+	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -127,6 +129,21 @@ type xwingWrapVector struct {
 	AADHex          string `json:"aad_hex"`
 	NonceHex        string `json:"nonce_hex"`
 	CiphertextHex   string `json:"ciphertext_hex"`
+}
+
+type compositeSignatureVector struct {
+	Name                string `json:"name"`
+	SeedHex             string `json:"seed_hex"`
+	PublicKeyHex        string `json:"public_key_hex"`
+	Context             string `json:"context"`
+	MessageHex          string `json:"message_hex"`
+	CompositeMessageHex string `json:"composite_message_hex"`
+	SignatureHex        string `json:"signature_hex"`
+}
+
+type compositeRefusedKeyVector struct {
+	Name         string `json:"name"`
+	PublicKeyHex string `json:"public_key_hex"`
 }
 
 type genkeyChainVector struct {
@@ -697,6 +714,62 @@ func TestVectorXWingWrap(t *testing.T) {
 			}
 			if hex.EncodeToString(got) != tc.PlaintextHex {
 				t.Fatalf("HybridUnwrap = %x, want %s", got, tc.PlaintextHex)
+			}
+		})
+	}
+}
+
+// TestVectorCompositeSignature checks the composite signature (#405) byte for
+// byte: key expansion, the signed message encoding, and a deterministic
+// signature, which must also verify and must stop verifying under another
+// context.
+func TestVectorCompositeSignature(t *testing.T) {
+	v := loadVectors(t)
+	if len(v.CompositeSignature) < 2 {
+		t.Fatalf("expected at least 2 composite_signature vectors, got %d", len(v.CompositeSignature))
+	}
+	for _, tc := range v.CompositeSignature {
+		t.Run(tc.Name, func(t *testing.T) {
+			k, err := CompositeSigningKeyFromSeed(mustHex(t, tc.SeedHex))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(k.PublicKey); got != tc.PublicKeyHex {
+				t.Fatalf("public key = %s, want %s", got, tc.PublicKeyHex)
+			}
+			ctx := SigningContext(tc.Context)
+			msg := mustHex(t, tc.MessageHex)
+			if got := hex.EncodeToString(CompositeMessage(ctx, msg)); got != tc.CompositeMessageHex {
+				t.Fatalf("composite message = %s, want %s", got, tc.CompositeMessageHex)
+			}
+			sig, err := CompositeSignDeterministic(k, ctx, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(sig); got != tc.SignatureHex {
+				t.Fatalf("signature = %s, want %s", got, tc.SignatureHex)
+			}
+			if !CompositeVerify(k.PublicKey, ctx, msg, sig) {
+				t.Fatal("vector signature does not verify")
+			}
+			if CompositeVerify(k.PublicKey, ContextRoleGrant, msg, sig) {
+				t.Fatal("vector signature verifies under another context")
+			}
+		})
+	}
+}
+
+// TestVectorCompositeRefusedKey pins the composite key rule (review of
+// #410): every key here must be refused, by Go and by the web client.
+func TestVectorCompositeRefusedKey(t *testing.T) {
+	v := loadVectors(t)
+	if len(v.CompositeRefusedKey) < 6 {
+		t.Fatalf("expected at least 6 composite_refused_public_key vectors, got %d", len(v.CompositeRefusedKey))
+	}
+	for _, tc := range v.CompositeRefusedKey {
+		t.Run(tc.Name, func(t *testing.T) {
+			if err := ParseCompositePublicKey(mustHex(t, tc.PublicKeyHex)); err == nil {
+				t.Fatal("ParseCompositePublicKey accepted it")
 			}
 		})
 	}
