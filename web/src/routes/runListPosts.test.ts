@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runSignatureChecks, type SignatureCheck } from '@/lib/crypto/signature-check'
 import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireLivePost, WirePost } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
@@ -136,6 +137,10 @@ function depsFor(w: World): ListPostsDeps & Mocked {
         return w.open ? w.open(p) : opened(`${p.sortKey.slice(5, 15)}T12:00:00.000Z`)
       }),
     ),
+    // The worker's check, run inline (#407).
+    checkSignatures: vi
+      .fn()
+      .mockImplementation(async (items: readonly SignatureCheck[]) => runSignatureChecks(items)),
     getUserDetail: vi.fn().mockImplementation(async (id: string) => {
       const u = users[id]
       if (u === undefined) throw new ApiError(404, 'no such user')
@@ -184,6 +189,46 @@ describe('loadPostsPage', () => {
       signature: { kind: 'valid' },
       keyAnchor: 'pinned',
     })
+  })
+
+  it('checks the page in one worker call and shows the verdicts it returns (#407)', async () => {
+    const posts = [wirePost(ME, me, '2026-10-28'), wirePost(ALICE, aliceKey, '2026-10-28')]
+    const deps = depsFor({ posts })
+    // Not the inline check: a verdict only the dep could have produced.
+    vi.mocked(deps.checkSignatures).mockResolvedValue([{ kind: 'invalid' }, { kind: 'valid' }])
+    const res = await loadPostsPage(deps, makeAuthorResolver(deps), GROUP)
+    expect(deps.checkSignatures).toHaveBeenCalledTimes(1)
+    const items = vi.mocked(deps.checkSignatures).mock.calls[0]![0]
+    expect(items.map((i) => [i.kind, i.input.authorUserId])).toEqual([
+      ['post', ME],
+      ['post', ALICE],
+    ])
+    expect(views(res).map((v) => v.signature)).toEqual([{ kind: 'invalid' }, { kind: 'valid' }])
+  })
+
+  it('is unchecked, never valid or invalid, when the worker check fails (#407)', async () => {
+    const posts = [wirePost(ME, me, '2026-10-28'), wirePost(ALICE, aliceKey, '2026-10-28')]
+    for (const fail of [
+      () => Promise.reject(new Error('worker crashed')),
+      () => Promise.resolve([{ kind: 'valid' } as const]), // one verdict for two posts
+    ]) {
+      const deps = depsFor({ posts })
+      vi.mocked(deps.checkSignatures).mockImplementation(fail)
+      const res = await loadPostsPage(deps, makeAuthorResolver(deps), GROUP)
+      expect(views(res).map((v) => v.signature)).toEqual([
+        { kind: 'unchecked', reason: 'the signature check did not run' },
+        { kind: 'unchecked', reason: 'the signature check did not run' },
+      ])
+    }
+  })
+
+  it('sends no check for a post whose author keys were not read (#407)', async () => {
+    const posts = [wirePost(ME, me, '2026-10-28'), wirePost(ALICE, aliceKey, '2026-10-28')]
+    const deps = depsFor({ posts, users: { [ME]: detailOf(ME, me, 'me') } })
+    const res = await loadPostsPage(deps, makeAuthorResolver(deps), GROUP)
+    const items = vi.mocked(deps.checkSignatures).mock.calls[0]![0]
+    expect(items.map((i) => i.input.authorUserId)).toEqual([ME])
+    expect(views(res).map((v) => v.signature.kind)).toEqual(['valid', 'unchecked'])
   })
 
   it('pins an author seen for the first time once, and says so', async () => {

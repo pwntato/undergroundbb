@@ -65,6 +65,7 @@ import {
   sealPreferences as sealPreferencesPure,
 } from './preferences.js'
 import { base64ToBytes, base64UrlToBytes, bytesToBase64 } from './base64.js'
+import { runSignatureChecks } from './signature-check.js'
 import type {
   BeginKeyRotationRequest,
   ChangePasswordMaterial,
@@ -222,6 +223,9 @@ async function handle(req: WorkerRequest): Promise<void> {
       return
     case 'openComments':
       await openComments(req)
+      return
+    case 'checkSignatures':
+      post({ kind: 'checkSignaturesDone', id: req.id, result: runSignatureChecks(req.items) })
       return
     case 'sealReaction':
       await sealReaction(req)

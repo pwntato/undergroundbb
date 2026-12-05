@@ -14,7 +14,12 @@ import { deletePost, editPost, getGroup, getKeychain, listPosts } from '@/lib/ap
 import { listAllPins } from '@/lib/api/pins'
 import { getUserDetail } from '@/lib/api/users'
 import { postIdOf } from '@/lib/crypto/post-check'
-import { getOwnSigningKey, openPosts, sealPostEdit } from '@/lib/crypto/worker-client'
+import {
+  checkSignatures,
+  getOwnSigningKey,
+  openPosts,
+  sealPostEdit,
+} from '@/lib/crypto/worker-client'
 import { fetchNameChain } from '@/lib/groups/nameChain'
 import { makeOwnKeyHistoryLoader } from '@/lib/session/ownKeyHistory'
 import { ownSigningKeyWithFallback } from '@/lib/session/ownSigningKey'
@@ -129,6 +134,7 @@ function PostsList({
       getChain: (gid, from, to) => fetchNameChain(getKeychain, gid, from, to),
       listPosts,
       openPosts,
+      checkSignatures,
       getUserDetail,
       selfUserId: userId,
       ownSigningKey: () => ownSigningKeyWithFallback(userId, getOwnSigningKey),

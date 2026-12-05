@@ -1,6 +1,7 @@
 // Reading one post for the thread page (#318): the same opening and checking as a
 // page of the list, so these pin that it is the same, and the failures it can word.
 import { describe, expect, it, vi } from 'vitest'
+import { runSignatureChecks, type SignatureCheck } from '@/lib/crypto/signature-check'
 import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireLivePost, WirePost } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
@@ -123,6 +124,10 @@ function depsFor(post: WirePost, open?: () => OpenedPost): LoadPostDeps & Mocked
     openPosts: vi
       .fn()
       .mockImplementation(async () => [open ? open() : opened('2026-10-28T12:00:00.000Z')]),
+    // The worker's check, run inline (#407).
+    checkSignatures: vi
+      .fn()
+      .mockImplementation(async (items: readonly SignatureCheck[]) => runSignatureChecks(items)),
     getUserDetail: vi.fn().mockImplementation(async (id: string) => users[id]),
     selfUserId: ME,
     ownSigningKey: vi.fn().mockResolvedValue(b64(me.publicKey)),

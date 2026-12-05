@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runSignatureChecks, type SignatureCheck } from '@/lib/crypto/signature-check'
 import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireComment, WireLiveComment, WireReaction } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
@@ -156,6 +157,10 @@ function depsFor(w: World): LoadThreadDeps & Parameters<typeof makeAuthorResolve
             : ({ kind: 'opened', index: 1 } as OpenedReaction)
         }),
       ),
+    // The worker's check, run inline (#407).
+    checkSignatures: vi
+      .fn()
+      .mockImplementation(async (items: readonly SignatureCheck[]) => runSignatureChecks(items)),
     getUserDetail: vi.fn().mockImplementation(async (id: string) => {
       const u = users[id]
       if (u === undefined) throw new ApiError(404, 'no such user')
@@ -229,6 +234,39 @@ describe('loadThreadPage', () => {
     // The post and the group are what the worker is asked to open under.
     expect(deps.getThread).toHaveBeenCalledWith(POST_ID, undefined)
     expect(deps.openComments.mock.calls[0]![0]).toMatchObject({ groupId: GROUP, postId: POST_ID })
+  })
+
+  it('checks the page in one worker call and shows the verdicts it returns (#407)', async () => {
+    const comments = [
+      wireComment(ME, me, '0001'),
+      wireComment(ALICE, aliceKey, '0001.0001'),
+      wireComment(ME, me, '1'), // malformed: invalid without a check
+    ]
+    const deps = depsFor({ comments })
+    vi.mocked(deps.checkSignatures).mockResolvedValue([{ kind: 'invalid' }, { kind: 'valid' }])
+    const res = await loadThreadPage(deps, makeAuthorResolver(deps), GROUP, POST_ID)
+    expect(deps.checkSignatures).toHaveBeenCalledTimes(1)
+    const items = vi.mocked(deps.checkSignatures).mock.calls[0]![0]
+    expect(items.map((i) => [i.kind, i.input.authorUserId])).toEqual([
+      ['comment', ME],
+      ['comment', ALICE],
+    ])
+    expect(views(res).map((c) => c.signature)).toEqual([
+      { kind: 'invalid' },
+      { kind: 'valid' },
+      { kind: 'invalid' },
+    ])
+  })
+
+  it('is unchecked, never valid or invalid, when the worker check fails (#407)', async () => {
+    const comments = [wireComment(ME, me, '0001'), wireComment(ALICE, aliceKey, '0001.0001')]
+    const deps = depsFor({ comments })
+    vi.mocked(deps.checkSignatures).mockRejectedValue(new Error('worker crashed'))
+    const res = await loadThreadPage(deps, makeAuthorResolver(deps), GROUP, POST_ID)
+    expect(views(res).map((c) => c.signature)).toEqual([
+      { kind: 'unchecked', reason: 'the signature check did not run' },
+      { kind: 'unchecked', reason: 'the signature check did not run' },
+    ])
   })
 
   it('passes the cursor on and returns the next one', async () => {

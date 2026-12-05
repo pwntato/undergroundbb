@@ -11,6 +11,8 @@
 // same worker), even though this module always awaits one at a time today.
 
 import type { HandoffWrap, SignedKeyRotation } from './rotation-material.js'
+import type { SignatureVerdict } from './post-check.js'
+import type { SignatureCheck } from './signature-check.js'
 
 export interface GenerateSignupMaterialRequest {
   readonly kind: 'generateSignupMaterial'
@@ -1097,6 +1099,23 @@ export interface OpenReactionsResponse {
   readonly result: readonly OpenedReaction[]
 }
 
+/**
+ * #407: checks a page of post and comment signatures off the main thread. See
+ * signature-check.ts. Needs no live keys: every input is public.
+ */
+export interface CheckSignaturesRequest {
+  readonly kind: 'checkSignatures'
+  readonly id: string
+  readonly items: readonly SignatureCheck[]
+}
+
+export interface CheckSignaturesResponse {
+  readonly kind: 'checkSignaturesDone'
+  readonly id: string
+  /** One verdict per item, in the same order. */
+  readonly result: readonly SignatureVerdict[]
+}
+
 export interface OpenPostsResponse {
   readonly kind: 'openPostsDone'
   readonly id: string
@@ -1276,6 +1295,7 @@ export type WorkerRequest =
   | SealReactionRequest
   | OpenPostsRequest
   | OpenCommentsRequest
+  | CheckSignaturesRequest
   | OpenReactionsRequest
   | SignInviteCreationRequest
   | SignInviteAcceptanceRequest
@@ -1324,6 +1344,7 @@ export type WorkerResponse =
   | SealReactionResponse
   | OpenPostsResponse
   | OpenCommentsResponse
+  | CheckSignaturesResponse
   | OpenReactionsResponse
   | SignInviteCreationResponse
   | SignInviteAcceptanceResponse
