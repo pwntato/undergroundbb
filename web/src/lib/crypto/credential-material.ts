@@ -60,9 +60,15 @@ import {
   generateCompositeSigningKey,
   type CompositeSigningKey,
 } from './composite.js'
-import { memberUnwrapKey, recordSigningKey, wrapToIdentity } from './halves.js'
-import { unwrap, type Wrapped, type WrappingKey } from './x25519.js'
-import { generateXWingKey, xwingKeyFromSeed, type XWingKey } from './xwing.js'
+import { recordSigningKey } from './halves.js'
+import {
+  generateXWingKey,
+  hybridUnwrap,
+  hybridWrap,
+  xwingKeyFromSeed,
+  type HybridWrapped,
+  type XWingKey,
+} from './xwing.js'
 import { decrypt, encrypt, encryptWithNonce, NONCE_SIZE, KEY_SIZE } from './aesgcm.js'
 import type {
   DecryptedGroupName,
@@ -259,8 +265,6 @@ export interface LiveKeys {
   readonly userId: string
   /** The composite signing key: login and rotate-keys sign with it. */
   readonly compositeKey: CompositeSigningKey
-  /** The X-Wing key; its seed also derives the preferences sealing key. */
-  readonly xwingKey: XWingKey
   /**
    * Interim until #407 (halves.ts, recordSigningKey): signs every other
    * record with the composite key's Ed25519 half. Its publicKey is the full
@@ -268,11 +272,11 @@ export interface LiveKeys {
    */
   readonly signingKey: ed25519.SigningKey
   /**
-   * Interim until #403 (halves.ts, memberUnwrapKey): unwraps group keys with
-   * the X-Wing key's X25519 half. Its publicKey is the full X-Wing public
-   * key, the identity key payloads name.
+   * The X-Wing key: every group key is wrapped to its public key and
+   * unwrapped with it (hybridWrap/hybridUnwrap, #403), and its seed also
+   * derives the preferences sealing key.
    */
-  readonly wrappingKey: WrappingKey
+  readonly wrappingKey: XWingKey
 }
 
 /** Expands a decoded key bundle into the keys a worker keeps live. */
@@ -281,13 +285,11 @@ export function liveKeysFromBundle(
   decoded: { readonly signingSeed: Uint8Array; readonly wrappingSeed: Uint8Array },
 ): LiveKeys {
   const compositeKey = compositeSigningKeyFromSeed(decoded.signingSeed)
-  const xwingKey = xwingKeyFromSeed(decoded.wrappingSeed)
   return {
     userId,
     compositeKey,
-    xwingKey,
     signingKey: recordSigningKey(compositeKey),
-    wrappingKey: memberUnwrapKey(xwingKey),
+    wrappingKey: xwingKeyFromSeed(decoded.wrappingSeed),
   }
 }
 
@@ -360,7 +362,7 @@ export async function signGroupCreation(
   trustAnchorSignature: string
   rootGrantSortKey: string
   rootGrantSignature: string
-  groupKeyWrapped: { ephemeralPub: string; nonce: string; ciphertext: string }
+  groupKeyWrapped: { kemCiphertext: string; nonce: string; ciphertext: string }
 }> {
   const anchorPayload = trustAnchorPayload(keys.userId, keys.signingKey.publicKey, groupId)
   const trustAnchorSignature = ed25519.sign(
@@ -387,14 +389,14 @@ export async function signGroupCreation(
   )
 
   const wrapAAD = memberWrapAAD(groupId, keys.userId, 0)
-  const wrapped = await wrapToIdentity(keys.wrappingKey.publicKey, groupKey, wrapAAD)
+  const wrapped = await hybridWrap(keys.wrappingKey.publicKey, groupKey, wrapAAD)
 
   return {
     trustAnchorSignature: bytesToBase64(trustAnchorSignature),
     rootGrantSortKey,
     rootGrantSignature: bytesToBase64(rootGrantSignature),
     groupKeyWrapped: {
-      ephemeralPub: bytesToBase64(wrapped.ephemeralPub),
+      kemCiphertext: bytesToBase64(wrapped.kemCiphertext),
       nonce: bytesToBase64(wrapped.nonce),
       ciphertext: bytesToBase64(wrapped.ciphertext),
     },
@@ -645,10 +647,10 @@ export async function signInviteCreation(
 /**
  * #39: signs step 2 of the invite handshake -- the invitee's own Ed25519
  * signature over crypto.InviteAcceptancePayload (Go)/inviteAcceptancePayload
- * (TS), binding the invite id and the invitee's own current Ed25519/X25519
+ * (TS), binding the invite id and the invitee's own current signing/wrapping
  * public keys. See docs/DESIGN.md, "Invites -- the signed handshake," step
  * 2: "Verifies the inviter's signature, then signs {invite_id, ed25519_pub,
- * x25519_pub} with their own key."
+ * wrapping_pub} with their own key."
  *
  * Verifying the inviter's own creation signature (the first half of step 2)
  * is deliberately NOT this function's job -- it needs only the inviter's
@@ -689,10 +691,10 @@ export async function signInviteAcceptance(
  * OWN copy of the group key (memberWrapAAD(groupId, keys.userId,
  * ownGeneration), the same AAD signGroupCreation/decryptGroupNames already
  * use for this member's own entry point) and re-wraps it to the invitee's
- * signed X25519 public key under memberWrapAAD(groupId, invitedUserId,
+ * signed X-Wing public key under memberWrapAAD(groupId, invitedUserId,
  * ownGeneration) -- the invitee's own future entry point, exactly the shape
  * their MEMBER# item will carry. See docs/DESIGN.md: "wraps the group key
- * to the X25519 key that was signed in step 2 -- never to a key the server
+ * to the X-Wing key that was signed in step 2 -- never to a key the server
  * offers unilaterally."
  *
  * The AAD's generation is the INVITER's own current generation
@@ -704,7 +706,7 @@ export async function signInviteAcceptance(
  * AcceptanceSignature -- see worker.ts's own completeInvite handler for why
  * that verification happens in the caller, using data this function never
  * receives (the invitee's own signed Ed25519 public key, checked against
- * AcceptanceSignature, is a separate value from invitedX25519PublicKey,
+ * AcceptanceSignature, is a separate value from invitedWrappingPublicKey,
  * which THIS function uses only to wrap to, never to verify anything).
  */
 /**
@@ -726,22 +728,22 @@ export async function completeInvite(
   keys: LiveKeys,
   inviteId: string,
   groupId: string,
-  ownWrappedGroupKey: Wrapped,
+  ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
   invitedUserId: string,
   invitedEd25519PublicKey: Uint8Array,
-  invitedX25519PublicKey: Uint8Array,
+  invitedWrappingPublicKey: Uint8Array,
   inviteMAC: Uint8Array,
   inviterGrantRef: string,
   day: string,
 ): Promise<{
-  wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   generation: number
   admission: { inviterGrantRef: string; day: string; signature: string }
 }> {
   // The real fix for the gap plain Ed25519 verification leaves open (see
   // deriveInviteMACKey's own doc comment): invitedEd25519PublicKey,
-  // invitedX25519PublicKey and the acceptance signature all arrive in the
+  // invitedWrappingPublicKey and the acceptance signature all arrive in the
   // same server response, which a malicious server fully controls -- it
   // can mint its own keypair, self-sign, and pass runCompleteInvites.ts's
   // own signature check with no real invitee involved at all. inviteMAC
@@ -754,16 +756,20 @@ export async function completeInvite(
   // to the real invitee, rather than to whatever the server chose to
   // serve.
   const macKey = deriveInviteMACKey(keys.signingKey.seed, inviteId)
-  const payload = inviteAcceptancePayload(inviteId, invitedEd25519PublicKey, invitedX25519PublicKey)
+  const payload = inviteAcceptancePayload(
+    inviteId,
+    invitedEd25519PublicKey,
+    invitedWrappingPublicKey,
+  )
   if (!verifyInviteMAC(macKey, payload, inviteMAC)) {
     throw new InviteMACError()
   }
 
   const ownUnwrapAAD = memberWrapAAD(groupId, keys.userId, ownGeneration)
-  const groupKey = await unwrap(keys.wrappingKey.privateKey, ownWrappedGroupKey, ownUnwrapAAD)
+  const groupKey = await hybridUnwrap(keys.wrappingKey, ownWrappedGroupKey, ownUnwrapAAD)
 
   const wrapAAD = memberWrapAAD(groupId, invitedUserId, ownGeneration)
-  const wrapped = await wrapToIdentity(invitedX25519PublicKey, groupKey, wrapAAD)
+  const wrapped = await hybridWrap(invitedWrappingPublicKey, groupKey, wrapAAD)
 
   // The durable record that this inviter admitted this invitee (#178). The
   // invite rows are deleted at completion and a plain member has no grant, so
@@ -778,7 +784,7 @@ export async function completeInvite(
       keys.userId,
       invitedUserId,
       invitedEd25519PublicKey,
-      invitedX25519PublicKey,
+      invitedWrappingPublicKey,
       inviteId,
       inviterGrantRef,
       day,
@@ -788,7 +794,7 @@ export async function completeInvite(
 
   return {
     wrappedGroupKey: {
-      ephemeralPub: bytesToBase64(wrapped.ephemeralPub),
+      kemCiphertext: bytesToBase64(wrapped.kemCiphertext),
       nonce: bytesToBase64(wrapped.nonce),
       ciphertext: bytesToBase64(wrapped.ciphertext),
     },
@@ -831,7 +837,7 @@ export function signReadmission(
   groupId: string,
   subjectUserId: string,
   subjectEd25519PublicKey: Uint8Array,
-  subjectX25519PublicKey: Uint8Array,
+  subjectWrappingPublicKey: Uint8Array,
   inviteId: string,
   inviterGrantRef: string,
   day: string,
@@ -845,7 +851,7 @@ export function signReadmission(
       keys.userId,
       subjectUserId,
       subjectEd25519PublicKey,
-      subjectX25519PublicKey,
+      subjectWrappingPublicKey,
       inviteId,
       inviterGrantRef,
       day,
@@ -855,16 +861,16 @@ export function signReadmission(
   return { inviterGrantRef, day, signature: bytesToBase64(signature) }
 }
 
-/** A Wrapped, base64-encoded for the wire (and for postMessage). */
+/** A HybridWrapped, base64-encoded for the wire (and for postMessage). */
 export interface WireWrapped {
-  ephemeralPub: string
+  kemCiphertext: string
   nonce: string
   ciphertext: string
 }
 
-export function toWireWrapped(w: Wrapped): WireWrapped {
+export function toWireWrapped(w: HybridWrapped): WireWrapped {
   return {
-    ephemeralPub: bytesToBase64(w.ephemeralPub),
+    kemCiphertext: bytesToBase64(w.kemCiphertext),
     nonce: bytesToBase64(w.nonce),
     ciphertext: bytesToBase64(w.ciphertext),
   }
@@ -873,11 +879,11 @@ export function toWireWrapped(w: Wrapped): WireWrapped {
 export async function unwrapOwnGroupKey(
   keys: LiveKeys,
   groupId: string,
-  ownWrappedGroupKey: Wrapped,
+  ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
 ): Promise<Uint8Array> {
-  const groupKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const groupKey = await hybridUnwrap(
+    keys.wrappingKey,
     ownWrappedGroupKey,
     memberWrapAAD(groupId, keys.userId, ownGeneration),
   )
@@ -905,7 +911,7 @@ export async function unwrapOwnGroupKey(
 export async function startGroupRotation(
   keys: LiveKeys,
   groupId: string,
-  ownWrappedGroupKey: Wrapped,
+  ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
   subjectUserId: string,
 ): Promise<{
@@ -919,7 +925,7 @@ export async function startGroupRotation(
   const generation = ownGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, ownGeneration))
-  const removerWrapped = await wrapToIdentity(
+  const removerWrapped = await hybridWrap(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
@@ -943,7 +949,7 @@ export async function startGroupRotation(
  * #62: mints the next generation's group key for the self re-key of an admin who
  * rotated their account keys. Same minting as startGroupRotation, but the old
  * key comes from the HANDOFF# row (the group key wrapped to the caller's NEW
- * X25519 key under handoffWrapAAD), because the caller's MEMBER# entry is still
+ * X-Wing key under handoffWrapAAD), because the caller's MEMBER# entry is still
  * wrapped to the key they rotated away from and only that old key opens it. The
  * link is the handed-off key under the new one, so the chain stays unbroken.
  * Removes no one: the start is signed under the rekey context, naming the
@@ -953,15 +959,15 @@ export async function startSelfRekey(
   keys: LiveKeys,
   groupId: string,
   handoffGeneration: number,
-  handoffWrappedKey: Wrapped,
+  handoffWrappedKey: HybridWrapped,
 ): Promise<{
   generation: number
   link: { nonce: string; ciphertext: string }
   removerWrappedKey: WireWrapped
   startSignature: string
 }> {
-  const oldKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const oldKey = await hybridUnwrap(
+    keys.wrappingKey,
     handoffWrappedKey,
     handoffWrapAAD(keys.userId, groupId, handoffGeneration, keys.wrappingKey.publicKey),
   )
@@ -972,7 +978,7 @@ export async function startSelfRekey(
   const generation = handoffGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, handoffGeneration))
-  const ownWrapped = await wrapToIdentity(
+  const ownWrapped = await hybridWrap(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
@@ -993,7 +999,7 @@ export async function startSelfRekey(
 /**
  * #62: the self-wrap of a member of an Open group who rotated their account
  * keys. An Open group mints no key, so this only moves the caller's entry point
- * to their new X25519 key: it opens the HANDOFF# row (the group key wrapped to
+ * to their new X-Wing key: it opens the HANDOFF# row (the group key wrapped to
  * the new key under handoffWrapAAD, because the MEMBER# entry is still wrapped
  * to the key they rotated away from) and wraps the same key to the same key
  * under the entry's own AAD at the same generation.
@@ -1002,17 +1008,17 @@ export async function selfWrapFromHandoff(
   keys: LiveKeys,
   groupId: string,
   handoffGeneration: number,
-  handoffWrappedKey: Wrapped,
+  handoffWrappedKey: HybridWrapped,
 ): Promise<WireWrapped> {
-  const groupKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const groupKey = await hybridUnwrap(
+    keys.wrappingKey,
     handoffWrappedKey,
     handoffWrapAAD(keys.userId, groupId, handoffGeneration, keys.wrappingKey.publicKey),
   )
   if (groupKey.length !== KEY_SIZE) {
     throw new Error('crypto: handed-off group key has the wrong length')
   }
-  const ownWrapped = await wrapToIdentity(
+  const ownWrapped = await hybridWrap(
     keys.wrappingKey.publicKey,
     groupKey,
     memberWrapAAD(groupId, keys.userId, handoffGeneration),
@@ -1025,7 +1031,7 @@ export async function selfWrapFromHandoff(
  * member's new keys, when the member's entry is still at the admin's
  * generation (so the old keys hold the current key and approving must mint).
  * Same minting as startGroupRotation, plus the new key wrapped to the member's
- * NEW X25519 key under their entry's AAD at the new generation. Removes no one:
+ * NEW X-Wing key under their entry's AAD at the new generation. Removes no one:
  * the start is signed under the rekey context naming the member, with reason
  * "approval".
  *
@@ -1039,7 +1045,7 @@ export async function selfWrapFromHandoff(
 export async function startApprovalRekey(
   keys: LiveKeys,
   groupId: string,
-  ownWrappedGroupKey: Wrapped,
+  ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
   memberUserId: string,
   memberWrappingPublicKey: Uint8Array,
@@ -1058,12 +1064,12 @@ export async function startApprovalRekey(
   const generation = ownGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, ownGeneration))
-  const ownWrapped = await wrapToIdentity(
+  const ownWrapped = await hybridWrap(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
   )
-  const memberWrapped = await wrapToIdentity(
+  const memberWrapped = await hybridWrap(
     memberWrappingPublicKey,
     newKey,
     memberWrapAAD(groupId, memberUserId, generation),
@@ -1119,9 +1125,9 @@ export function signLeaveRotationStart(
 export async function rewrapGroupKey(
   keys: LiveKeys,
   groupId: string,
-  ownWrappedGroupKey: Wrapped,
+  ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
-  recipients: readonly { userId: string; x25519PublicKey: Uint8Array }[],
+  recipients: readonly { userId: string; wrappingPublicKey: Uint8Array }[],
 ): Promise<{ userId: string; wrappedKey: WireWrapped }[]> {
   const groupKey = await unwrapOwnGroupKey(keys, groupId, ownWrappedGroupKey, ownGeneration)
   const out: { userId: string; wrappedKey: WireWrapped }[] = []
@@ -1129,8 +1135,8 @@ export async function rewrapGroupKey(
     if (r.userId === keys.userId) {
       throw new Error('crypto: refusing to re-wrap the group key to the caller')
     }
-    const wrapped = await wrapToIdentity(
-      r.x25519PublicKey,
+    const wrapped = await hybridWrap(
+      r.wrappingPublicKey,
       groupKey,
       memberWrapAAD(groupId, r.userId, ownGeneration),
     )
@@ -1180,13 +1186,13 @@ async function decryptOneGroupName(
   group: DecryptGroupNamesRequest['groups'][number],
 ): Promise<DecryptedGroupName> {
   try {
-    const wrappedGroupKey: Wrapped = {
-      ephemeralPub: base64ToBytes(group.wrappedGroupKey.ephemeralPub),
+    const wrappedGroupKey: HybridWrapped = {
+      kemCiphertext: base64ToBytes(group.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(group.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(group.wrappedGroupKey.ciphertext),
     }
     const unwrapAAD = memberWrapAAD(group.groupId, keys.userId, group.generation)
-    const ownKey = await unwrap(keys.wrappingKey.privateKey, wrappedGroupKey, unwrapAAD)
+    const ownKey = await hybridUnwrap(keys.wrappingKey, wrappedGroupKey, unwrapAAD)
     // The key for the generation the name was sealed under, which is older
     // than the member's own once the group has rotated since.
     const groupKey = await walkChainDown(
@@ -1312,7 +1318,7 @@ interface SealPostMaterial {
   readonly groupId: string
   readonly generation: number
   readonly postGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly {
     generation: number
     wrapped: { nonce: string; ciphertext: string }
@@ -1326,10 +1332,10 @@ async function sealPostContent(
   content: PostContent,
   day: string,
 ): Promise<{ nonce: string; ciphertext: string; signature: string }> {
-  const ownKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const ownKey = await hybridUnwrap(
+    keys.wrappingKey,
     {
-      ephemeralPub: base64ToBytes(req.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(req.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(req.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(req.wrappedGroupKey.ciphertext),
     },
@@ -1371,17 +1377,17 @@ async function generationKeys(
   req: {
     readonly groupId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       generation: number
       wrapped: { nonce: string; ciphertext: string }
     }[]
   },
 ): Promise<(generation: number) => Promise<Uint8Array | null>> {
-  const ownKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const ownKey = await hybridUnwrap(
+    keys.wrappingKey,
     {
-      ephemeralPub: base64ToBytes(req.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(req.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(req.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(req.wrappedGroupKey.ciphertext),
     },
@@ -1419,7 +1425,7 @@ export async function openPosts(
   req: {
     readonly groupId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       generation: number
       wrapped: { nonce: string; ciphertext: string }
@@ -1506,7 +1512,7 @@ interface SealCommentMaterial {
   readonly path: string
   readonly generation: number
   readonly commentGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly {
     generation: number
     wrapped: { nonce: string; ciphertext: string }
@@ -1528,10 +1534,10 @@ async function sealCommentContent(
   content: CommentContent,
   now: Date,
 ): Promise<SealedCommentMaterial> {
-  const ownKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const ownKey = await hybridUnwrap(
+    keys.wrappingKey,
     {
-      ephemeralPub: base64ToBytes(req.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(req.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(req.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(req.wrappedGroupKey.ciphertext),
     },
@@ -1586,7 +1592,7 @@ export async function openComments(
     readonly groupId: string
     readonly postId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       generation: number
       wrapped: { nonce: string; ciphertext: string }
@@ -1643,7 +1649,7 @@ export async function sealReaction(
     readonly target: string
     readonly generation: number
     readonly reactionGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       generation: number
       wrapped: { nonce: string; ciphertext: string }
@@ -1652,10 +1658,10 @@ export async function sealReaction(
   },
 ): Promise<{ generation: number; nonce: string; ciphertext: string }> {
   const plaintext = encodeReaction(req.index)
-  const ownKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const ownKey = await hybridUnwrap(
+    keys.wrappingKey,
     {
-      ephemeralPub: base64ToBytes(req.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(req.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(req.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(req.wrappedGroupKey.ciphertext),
     },
@@ -1692,7 +1698,7 @@ export async function openReactions(
     readonly groupId: string
     readonly postId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       generation: number
       wrapped: { nonce: string; ciphertext: string }
@@ -1900,7 +1906,7 @@ export async function encryptGroupText(
     readonly groupId: string
     readonly generation: number
     readonly nameGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly name: string
     readonly description: string
   },
@@ -1908,13 +1914,13 @@ export async function encryptGroupText(
   nameCiphertext: { nonce: string; ciphertext: string }
   descriptionCiphertext: { nonce: string; ciphertext: string }
 }> {
-  const wrapped: Wrapped = {
-    ephemeralPub: base64ToBytes(req.wrappedGroupKey.ephemeralPub),
+  const wrapped: HybridWrapped = {
+    kemCiphertext: base64ToBytes(req.wrappedGroupKey.kemCiphertext),
     nonce: base64ToBytes(req.wrappedGroupKey.nonce),
     ciphertext: base64ToBytes(req.wrappedGroupKey.ciphertext),
   }
-  const groupKey = await unwrap(
-    keys.wrappingKey.privateKey,
+  const groupKey = await hybridUnwrap(
+    keys.wrappingKey,
     wrapped,
     memberWrapAAD(req.groupId, keys.userId, req.generation),
   )

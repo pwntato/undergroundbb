@@ -15,7 +15,7 @@ import {
 } from './runKeyRotation'
 
 const USER = 'user-1'
-const WRAP = { ephemeralPub: 'ZXBo', nonce: 'bm9u', ciphertext: 'Y2lw' }
+const WRAP = { kemCiphertext: 'ZXBo', nonce: 'bm9u', ciphertext: 'Y2lw' }
 const NEW_WRAP_PUB = 'bmV3d3JhcA=='
 const PARAMS = { memoryKiB: 1, iterations: 1, parallelism: 1 }
 const BLOB = { nonce: 'bg==', ciphertext: 'Yw==' }

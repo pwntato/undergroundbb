@@ -240,7 +240,7 @@ async function inspect(
   let signature: Uint8Array
   try {
     edKey = base64ToBytes(request.ed25519PublicKey)
-    xKey = base64ToBytes(request.x25519PublicKey)
+    xKey = base64ToBytes(request.wrappingPublicKey)
     signature = base64ToBytes(request.signature)
   } catch {
     return { ok: false, kind: 'badSignature' }
@@ -289,7 +289,7 @@ async function inspect(
   // current keys. Check that here too, so a request signed under old keys is never confirmed.
   if (
     !sameKey(served.signingPublicKey, request.ed25519PublicKey) ||
-    !sameKey(served.wrappingPublicKey, request.x25519PublicKey)
+    !sameKey(served.wrappingPublicKey, request.wrappingPublicKey)
   ) {
     return { ok: false, kind: 'requesterKeysChanged' }
   }
@@ -381,7 +381,7 @@ export async function runApproveJoinRequest(
       ownWrappedGroupKey: ownWrapped,
       ownGeneration: detail.generation,
       // The key they signed: found.served's keys were just checked equal to it.
-      recipients: [{ userId: request.userId, x25519PublicKey: request.x25519PublicKey }],
+      recipients: [{ userId: request.userId, wrappingPublicKey: request.wrappingPublicKey }],
     })
     wrappedKey = wrapped.wraps.find((w) => w.userId === request.userId)?.wrappedKey
   } catch (err) {
@@ -401,7 +401,7 @@ export async function runApproveJoinRequest(
       groupId,
       subjectUserId: request.userId,
       subjectEd25519PublicKey: request.ed25519PublicKey,
-      subjectX25519PublicKey: request.x25519PublicKey,
+      subjectWrappingPublicKey: request.wrappingPublicKey,
       inviteId: request.requestId,
       inviterGrantRef: grantRef,
       day,

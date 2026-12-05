@@ -435,8 +435,8 @@ func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
 // reachable before signup so the invite's content can be shown first.
 type acceptInviteRequest struct {
 	// AcceptanceSignature is crypto.Sign(inviteePriv, ContextInvite,
-	// crypto.InviteAcceptancePayload(inviteId, ed25519Pub, x25519Pub)) --
-	// ed25519Pub/x25519Pub are NOT separate request fields; they are read
+	// crypto.InviteAcceptancePayload(inviteId, ed25519Pub, wrappingPub)) --
+	// ed25519Pub/wrappingPub are NOT separate request fields; they are read
 	// from the caller's own session-authenticated PROFILE, the same
 	// "re-derive from the session, never trust the request" split every
 	// other signing key in this handler package gets.
@@ -564,12 +564,12 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.db.AcceptInvite(r.Context(), db.AcceptInviteInput{
-		InviteID:                inviteID,
-		InvitedUserID:           userID,
-		InvitedEd25519PublicKey: invitee.SigningPublicKey,
-		InvitedX25519PublicKey:  invitee.WrappingPublicKey,
-		AcceptanceSignature:     acceptanceSig,
-		InviteMAC:               inviteMAC,
+		InviteID:                 inviteID,
+		InvitedUserID:            userID,
+		InvitedEd25519PublicKey:  invitee.SigningPublicKey,
+		InvitedWrappingPublicKey: invitee.WrappingPublicKey,
+		AcceptanceSignature:      acceptanceSig,
+		InviteMAC:                inviteMAC,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrInviteAlreadyAccepted) {
@@ -597,16 +597,16 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 // (never trusting that the server already checked it -- the same
 // defense-in-depth reasoning getInviteResponse's own doc comment gives).
 type pendingInviteCompletionEntry struct {
-	InviteID                string `json:"inviteId"`
-	GroupID                 string `json:"groupId"`
-	InvitedUserID           string `json:"invitedUserId"`
-	InvitedEd25519PublicKey string `json:"invitedEd25519PublicKey"`
-	InvitedX25519PublicKey  string `json:"invitedX25519PublicKey"`
-	AcceptanceSignature     string `json:"acceptanceSignature"`
+	InviteID                 string `json:"inviteId"`
+	GroupID                  string `json:"groupId"`
+	InvitedUserID            string `json:"invitedUserId"`
+	InvitedEd25519PublicKey  string `json:"invitedEd25519PublicKey"`
+	InvitedWrappingPublicKey string `json:"invitedWrappingPublicKey"`
+	AcceptanceSignature      string `json:"acceptanceSignature"`
 	// InviteMAC is served back opaquely -- see
 	// acceptInviteRequest.InviteMAC's own doc comment. The inviter's own
 	// client re-derives k from its own long-term signing seed and verifies
-	// this before ever wrapping the group key to InvitedX25519PublicKey.
+	// this before ever wrapping the group key to InvitedWrappingPublicKey.
 	InviteMAC string `json:"inviteMAC"`
 }
 
@@ -636,13 +636,13 @@ func (h *Handler) pendingInviteCompletions(w http.ResponseWriter, r *http.Reques
 	entries := make([]pendingInviteCompletionEntry, 0, len(pending))
 	for _, p := range pending {
 		entries = append(entries, pendingInviteCompletionEntry{
-			InviteID:                p.InviteID,
-			GroupID:                 p.GroupID,
-			InvitedUserID:           p.InvitedUserID,
-			InvitedEd25519PublicKey: encodeBase64(p.InvitedEd25519PublicKey),
-			InvitedX25519PublicKey:  encodeBase64(p.InvitedX25519PublicKey),
-			AcceptanceSignature:     encodeBase64(p.AcceptanceSignature),
-			InviteMAC:               encodeBase64(p.InviteMAC),
+			InviteID:                 p.InviteID,
+			GroupID:                  p.GroupID,
+			InvitedUserID:            p.InvitedUserID,
+			InvitedEd25519PublicKey:  encodeBase64(p.InvitedEd25519PublicKey),
+			InvitedWrappingPublicKey: encodeBase64(p.InvitedWrappingPublicKey),
+			AcceptanceSignature:      encodeBase64(p.AcceptanceSignature),
+			InviteMAC:                encodeBase64(p.InviteMAC),
 		})
 	}
 	WriteJSON(w, http.StatusOK, pendingInviteCompletionsResponse{Invites: entries})
@@ -650,7 +650,7 @@ func (h *Handler) pendingInviteCompletions(w http.ResponseWriter, r *http.Reques
 
 // completeInviteRequest is the wire shape of
 // POST /api/invites/{id}/complete -- issue #40, step 3. The inviter's own
-// client wraps the group key to the invitee's signed X25519 key (from
+// client wraps the group key to the invitee's signed X-Wing key (from
 // GET /api/invites/pending-completions, re-verified client-side before
 // this call is ever made) and posts the result here.
 type completeInviteRequest struct {
@@ -700,7 +700,7 @@ func (h *Handler) memberCap(g *models.Group) int {
 //
 // This handler does not itself verify AcceptanceSignature -- the inviter's
 // own client is the party whose verification of it actually protects the
-// handshake (docs/DESIGN.md: "wraps the group key to the X25519 key that
+// handshake (docs/DESIGN.md: "wraps the group key to the X-Wing key that
 // was signed in step 2 -- never to a key the server offers unilaterally"),
 // matching db.CompleteInvite's own doc comment. What this handler DOES
 // check is that the caller is genuinely this invite's inviter, by reading
@@ -843,13 +843,13 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admissionPayload := crypto.AdmissionPayload(match.GroupID, userID, match.InvitedUserID,
-		match.InvitedEd25519PublicKey, match.InvitedX25519PublicKey, inviteID, currentRef, req.Admission.Day, req.Generation)
+		match.InvitedEd25519PublicKey, match.InvitedWrappingPublicKey, inviteID, currentRef, req.Admission.Day, req.Generation)
 	if !crypto.VerifyRecord(inviter.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}
 
-	// The wrap goes to the X25519 key the invitee signed at acceptance. If they
+	// The wrap goes to the X-Wing key the invitee signed at acceptance. If they
 	// have rotated since, that key is no longer theirs and the membership would
 	// be dormant on arrival; the invite can never complete, so say so and clear
 	// it, and they are invited again (#62). A deleted invitee is left to the
@@ -859,7 +859,7 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		WriteInternalError(w, r, err, "could not complete invite")
 		return
 	}
-	if invitee.DeletedAt == "" && (!bytes.Equal(invitee.WrappingPublicKey, match.InvitedX25519PublicKey) ||
+	if invitee.DeletedAt == "" && (!bytes.Equal(invitee.WrappingPublicKey, match.InvitedWrappingPublicKey) ||
 		!bytes.Equal(invitee.SigningPublicKey, match.InvitedEd25519PublicKey)) {
 		h.writeInviteeKeysChanged(w, r, inviteID, userID)
 		return
@@ -876,14 +876,14 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		Role:            models.RoleMember,
 		MaxMembers:      h.memberCap(group),
 		Admission: models.Admission{
-			InviterUserID:           userID,
-			InviteID:                inviteID,
-			InviteeEd25519PublicKey: match.InvitedEd25519PublicKey,
-			InviteeX25519PublicKey:  match.InvitedX25519PublicKey,
-			InviterGrantRef:         currentRef,
-			Day:                     req.Admission.Day,
-			Generation:              req.Generation,
-			Signature:               admissionSig,
+			InviterUserID:            userID,
+			InviteID:                 inviteID,
+			InviteeEd25519PublicKey:  match.InvitedEd25519PublicKey,
+			InviteeWrappingPublicKey: match.InvitedWrappingPublicKey,
+			InviterGrantRef:          currentRef,
+			Day:                      req.Admission.Day,
+			Generation:               req.Generation,
+			Signature:                admissionSig,
 		},
 	})
 	if err != nil {

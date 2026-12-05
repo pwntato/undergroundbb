@@ -19,7 +19,7 @@ const SIGN_RESULT = {
   rootGrantSortKey: 'GRANT#user-1#2026-09-25#aaaa',
   rootGrantSignature: 'Z3JhbnQtc2ln',
   groupKeyWrapped: {
-    ephemeralPub: 'ZXBoZW1lcmFsLXB1Yg==',
+    kemCiphertext: 'ZXBoZW1lcmFsLXB1Yg==',
     nonce: 'bm9uY2U=',
     ciphertext: 'Y2lwaGVy',
   },

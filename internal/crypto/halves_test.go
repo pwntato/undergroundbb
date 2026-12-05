@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"testing"
 )
 
@@ -57,37 +56,5 @@ func TestVerifyRecordRefusesSmallOrderKey(t *testing.T) {
 	}
 	if VerifyRecord(bad, ContextPost, msg, forged) {
 		t.Fatal("VerifyRecord accepted a forgery under a small-order composite key")
-	}
-}
-
-// TestX25519HalfMatchesXWingKey pins that the X25519 key at the end of an
-// X-Wing public key is the public key of the X-Wing key's X25519 half, so an
-// interim X25519 wrap to X25519Half(pub) unwraps with X25519PrivateKey().
-func TestX25519HalfMatchesXWingKey(t *testing.T) {
-	k, err := GenerateXWingKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	half, ok := X25519Half(k.PublicKey)
-	if !ok {
-		t.Fatal("X25519Half refused a real X-Wing key")
-	}
-	if !bytes.Equal(half, k.X25519PrivateKey().PublicKey().Bytes()) {
-		t.Fatal("X25519Half does not match the X25519 private key's public key")
-	}
-	recipient, err := ecdh.X25519().NewPublicKey(half)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, err := Wrap(recipient, []byte("group key"), []byte("aad"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := Unwrap(k.X25519PrivateKey(), w, []byte("aad"))
-	if err != nil || string(got) != "group key" {
-		t.Fatalf("Unwrap = %q, %v", got, err)
-	}
-	if _, ok := X25519Half(half); ok {
-		t.Fatal("X25519Half accepted a bare 32-byte key")
 	}
 }

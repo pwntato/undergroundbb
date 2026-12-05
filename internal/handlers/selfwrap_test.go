@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/db"
 	"github.com/pwntato/undergroundbb/internal/models"
 )
@@ -22,7 +23,7 @@ import (
 func selfWrapBody(gen int64) selfWrapRequest {
 	return selfWrapRequest{
 		Generation: gen,
-		WrappedKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 	}
 }
 
@@ -214,7 +215,7 @@ func TestSelfWrapTransactionRefusesWhatHasMovedUnderIt(t *testing.T) {
 	}
 	good := db.SelfWrapInput{
 		GroupID: gid, CallerUserID: owner.userID, Generation: 0,
-		Wrapped:           models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
+		Wrapped:           models.WrappedKey{KEMCiphertext: randBytes(crypto.XWingCiphertextSize), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CallerKeyEpoch:    current.KeyEpoch,
 		CallerWrappingKey: next.wrapPub,
 	}
@@ -250,7 +251,7 @@ func TestSelfWrapTransactionChecksTheRowAndTheEntryGenerationSeparately(t *testi
 	next, _ := rotateUser(t, h, owner, ownerCookie, gid)
 	in := db.SelfWrapInput{
 		GroupID: gid, CallerUserID: owner.userID, Generation: 0,
-		Wrapped:           models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
+		Wrapped:           models.WrappedKey{KEMCiphertext: randBytes(crypto.XWingCiphertextSize), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CallerKeyEpoch:    1,
 		CallerWrappingKey: next.wrapPub,
 	}

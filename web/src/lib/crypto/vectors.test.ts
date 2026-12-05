@@ -57,7 +57,6 @@ import { signedPayload } from './payload.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 import { pinPayload } from './pin.js'
 import { verificationPayload } from './verification.js'
-import { unwrap, wrapWithEphemeralAndNonce } from './x25519.js'
 
 const VECTORS_PATH = fileURLToPath(
   new URL('../../../../internal/crypto/testdata/vectors.json', import.meta.url),
@@ -110,17 +109,6 @@ interface VectorFile {
     ciphertext_hex: string
     payload_hex: string
     signature_hex: string
-  }[]
-  wrapping: {
-    name: string
-    recipient_private_key_hex: string
-    recipient_public_key_hex: string
-    ephemeral_private_key_hex: string
-    ephemeral_public_key_hex: string
-    plaintext_hex: string
-    aad_hex: string
-    wrapped_nonce_hex: string
-    wrapped_ciphertext_hex: string
   }[]
   xwing_wrap: {
     name: string
@@ -516,32 +504,6 @@ describe('signed payload vectors', () => {
 
       const signature = ed25519.sign(key, tc.context as ed25519.SigningContext, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
-    })
-  }
-})
-
-describe('wrapping vectors', () => {
-  for (const tc of vectors.wrapping) {
-    it(tc.name, async () => {
-      const recipientPriv = hexToBytes(tc.recipient_private_key_hex)
-      const recipientPub = hexToBytes(tc.recipient_public_key_hex)
-      const ephemeralPriv = hexToBytes(tc.ephemeral_private_key_hex)
-      const plaintext = hexToBytes(tc.plaintext_hex)
-      const aad = hexToBytes(tc.aad_hex)
-      const nonce = hexToBytes(tc.wrapped_nonce_hex)
-
-      const wrapped = await wrapWithEphemeralAndNonce(
-        recipientPub,
-        ephemeralPriv,
-        nonce,
-        plaintext,
-        aad,
-      )
-      expect(bytesToHex(wrapped.ephemeralPub)).toBe(tc.ephemeral_public_key_hex)
-      expect(bytesToHex(wrapped.ciphertext)).toBe(tc.wrapped_ciphertext_hex)
-
-      const unwrapped = await unwrap(recipientPriv, wrapped, aad)
-      expect(bytesToHex(unwrapped)).toBe(tc.plaintext_hex)
     })
   }
 })

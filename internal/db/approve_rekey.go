@@ -41,7 +41,7 @@ type ApproveRekeyInput struct {
 	// AdminKeyEpoch is the admin's KeyEpoch as the handler read it; it becomes
 	// their WrapEpoch and is checked against PROFILE in the same transaction.
 	AdminKeyEpoch uint64
-	// MemberWrappedKey is the new key wrapped to the member's new X25519 key,
+	// MemberWrappedKey is the new key wrapped to the member's new X-Wing key,
 	// and MemberKeyEpoch the KeyEpoch of that key.
 	MemberWrappedKey models.WrappedKey
 	MemberKeyEpoch   uint64

@@ -1,6 +1,6 @@
 // Typed client for GET and PUT /api/account/preferences (#366); see internal/handlers/preferences.go.
 // The blob is opaque ciphertext the server never opens, sealed in the crypto worker under a key
-// derived from the X25519 private key (lib/crypto/preferences.ts).
+// derived from the X-Wing seed (lib/crypto/preferences.ts).
 
 import type { WireWrappedBlob } from './auth.js'
 import { ApiError } from './auth.js'

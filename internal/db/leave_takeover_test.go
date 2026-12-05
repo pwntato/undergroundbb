@@ -22,7 +22,7 @@ import (
 // can see whether a leave or a takeover changed it.
 func setOwnKey(t *testing.T, c *Client, groupID, userID string, marker byte) models.WrappedKey {
 	t.Helper()
-	k := models.WrappedKey{EphemeralPub: []byte{marker, 'e'}, Nonce: []byte{marker, 'n'}, Ciphertext: []byte{marker, 'c'}}
+	k := models.WrappedKey{KEMCiphertext: []byte{marker, 'e'}, Nonce: []byte{marker, 'n'}, Ciphertext: []byte{marker, 'c'}}
 	av, err := attributevalue.Marshal(k)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func takeOverInput(g, caller string) TakeOverLeaveRotationInput {
 		LeaverUserID:      "bob",
 		CurrentGeneration: 0,
 		Link:              models.WrappedBlob{Nonce: []byte("N"), Ciphertext: []byte("C")},
-		CallerWrappedKey:  models.WrappedKey{EphemeralPub: []byte("E"), Nonce: []byte("N"), Ciphertext: []byte("NEW")},
+		CallerWrappedKey:  models.WrappedKey{KEMCiphertext: []byte("E"), Nonce: []byte("N"), Ciphertext: []byte("NEW")},
 		StartSignature:    []byte("admin-start-sig"),
 	}
 }
@@ -150,7 +150,7 @@ func TestTakeOverLeaveRotationMintsTheAdminsKey(t *testing.T) {
 		t.Fatalf("second takeover: %v", err)
 	}
 	if err := c.RewrapMembers(ctx, RewrapMembersInput{GroupID: g, CallerUserID: "a1", Generation: 1, Wraps: []MemberRewrap{
-		{UserID: "a2", Wrapped: models.WrappedKey{EphemeralPub: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("W2")}},
+		{UserID: "a2", Wrapped: models.WrappedKey{KEMCiphertext: []byte("e"), Nonce: []byte("n"), Ciphertext: []byte("W2")}},
 	}}); err != nil {
 		t.Fatal(err)
 	}

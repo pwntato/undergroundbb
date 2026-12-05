@@ -33,7 +33,7 @@ type createJoinRequestRequest struct {
 	// RequestID is a fresh UUID the requester picks; it is signed into the request.
 	RequestID string `json:"requestId"`
 	// Signature is crypto.Sign(requesterPriv, ContextJoinRequest, crypto.JoinRequestPayload(
-	// requestId, groupId, userId, ed25519Pub, x25519Pub)). The keys are NOT request fields: they are
+	// requestId, groupId, userId, ed25519Pub, wrappingPub)). The keys are NOT request fields: they are
 	// read from the caller's own PROFILE.
 	Signature string `json:"signature"`
 }
@@ -42,23 +42,23 @@ type createJoinRequestRequest struct {
 // client verifies Signature itself and checks the keys against what it has pinned; the
 // server's own check is not what protects the group.
 type joinRequestEntry struct {
-	UserID           string `json:"userId"`
-	RequestID        string `json:"requestId"`
-	Ed25519PublicKey string `json:"ed25519PublicKey"`
-	X25519PublicKey  string `json:"x25519PublicKey"`
-	Signature        string `json:"signature"`
+	UserID            string `json:"userId"`
+	RequestID         string `json:"requestId"`
+	Ed25519PublicKey  string `json:"ed25519PublicKey"`
+	WrappingPublicKey string `json:"wrappingPublicKey"`
+	Signature         string `json:"signature"`
 	// Day is the UTC day the request was made (YYYY-MM-DD), the finest the row records.
 	Day string `json:"day"`
 }
 
 func joinRequestEntryOf(jr *models.JoinRequest) joinRequestEntry {
 	return joinRequestEntry{
-		UserID:           jr.RequesterUserID,
-		RequestID:        jr.RequestID,
-		Ed25519PublicKey: encodeBase64(jr.Ed25519PublicKey),
-		X25519PublicKey:  encodeBase64(jr.X25519PublicKey),
-		Signature:        encodeBase64(jr.Signature),
-		Day:              joinRequestDay(jr),
+		UserID:            jr.RequesterUserID,
+		RequestID:         jr.RequestID,
+		Ed25519PublicKey:  encodeBase64(jr.Ed25519PublicKey),
+		WrappingPublicKey: encodeBase64(jr.WrappingPublicKey),
+		Signature:         encodeBase64(jr.Signature),
+		Day:               joinRequestDay(jr),
 	}
 }
 
@@ -156,7 +156,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		RequesterUserID:   userID,
 		RequestID:         req.RequestID,
 		Ed25519PublicKey:  requester.SigningPublicKey,
-		X25519PublicKey:   requester.WrappingPublicKey,
+		WrappingPublicKey: requester.WrappingPublicKey,
 		Signature:         sig,
 		RequesterKeyEpoch: requester.KeyEpoch,
 	})
@@ -474,14 +474,14 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteInternalError(w, r, err, "could not approve join request")
 		return
 	}
-	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.Ed25519PublicKey, jr.X25519PublicKey,
+	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.Ed25519PublicKey, jr.WrappingPublicKey,
 		jr.RequestID, currentRef, req.Admission.Day, req.Generation)
 	if !crypto.VerifyRecord(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}
 
-	// The wrap goes to the X25519 key the requester signed. If they have rotated since, that key
+	// The wrap goes to the X-Wing key the requester signed. If they have rotated since, that key
 	// is no longer theirs and the membership would be dormant on arrival: say so, and clear the
 	// request so they can ask again with their new keys (#62).
 	requester, err := h.db.GetUserByID(r.Context(), requesterID)
@@ -494,7 +494,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusGone, "the requesting account no longer exists", "requester_deleted")
 		return
 	}
-	if !bytes.Equal(requester.WrappingPublicKey, jr.X25519PublicKey) || !bytes.Equal(requester.SigningPublicKey, jr.Ed25519PublicKey) {
+	if !bytes.Equal(requester.WrappingPublicKey, jr.WrappingPublicKey) || !bytes.Equal(requester.SigningPublicKey, jr.Ed25519PublicKey) {
 		h.clearJoinRequest(r.Context(), groupID, requesterID, jr.RequestID)
 		WriteErrorWithCode(w, http.StatusConflict, "the requester's keys changed since they asked; they need to ask again", "requester_keys_changed")
 		return
@@ -511,14 +511,14 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		Role:              models.RoleMember,
 		MaxMembers:        h.memberCap(group),
 		Admission: models.Admission{
-			InviterUserID:           userID,
-			InviteID:                jr.RequestID,
-			InviteeEd25519PublicKey: jr.Ed25519PublicKey,
-			InviteeX25519PublicKey:  jr.X25519PublicKey,
-			InviterGrantRef:         currentRef,
-			Day:                     req.Admission.Day,
-			Generation:              req.Generation,
-			Signature:               admissionSig,
+			InviterUserID:            userID,
+			InviteID:                 jr.RequestID,
+			InviteeEd25519PublicKey:  jr.Ed25519PublicKey,
+			InviteeWrappingPublicKey: jr.WrappingPublicKey,
+			InviterGrantRef:          currentRef,
+			Day:                      req.Admission.Day,
+			Generation:               req.Generation,
+			Signature:                admissionSig,
 		},
 	})
 	switch {

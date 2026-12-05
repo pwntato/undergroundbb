@@ -326,7 +326,7 @@ func acceptedInviteFixture(t *testing.T, h *Handler) (creator registeredUser, cr
 
 func completeBody(admission *admissionRequest) completeInviteRequest {
 	return completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       admission,
 	}
@@ -375,7 +375,7 @@ func TestCompleteInviteStoresAdmission(t *testing.T) {
 	}
 	// The stored fields must rebuild the signed payload, or no verifier can.
 	ed, _ := base64.StdEncoding.DecodeString(got.InviteeEd25519PublicKey)
-	x, _ := base64.StdEncoding.DecodeString(got.InviteeX25519PublicKey)
+	x, _ := base64.StdEncoding.DecodeString(got.InviteeWrappingPublicKey)
 	sig, _ := base64.StdEncoding.DecodeString(got.Signature)
 	payload := crypto.AdmissionPayload(groupID, got.InviterUserID, got.InviteeUserID, ed, x, got.InviteID, got.InviterGrantRef, got.Day, got.Generation)
 	if !crypto.VerifyRecord(creator.signPub, crypto.ContextAdmission, payload, sig) {
@@ -815,7 +815,7 @@ func TestPendingInviteCompletionsAndComplete(t *testing.T) {
 	}
 
 	completeReq := completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       signedAdmission(t, h, creator, groupID, inviteID, invitee),
 	}
@@ -875,7 +875,7 @@ func TestCompleteInviteRejectsNonInviter(t *testing.T) {
 	}
 
 	completeReq := completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       signedAdmission(t, h, creator, groupID, inviteID, invitee),
 	}
@@ -1024,7 +1024,7 @@ func TestCompleteInviteRejectsDemotedInviter(t *testing.T) {
 	setMembershipRole(t, groupID, creator.userID, "member")
 
 	completeReq := completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       signedAdmission(t, h, creator, groupID, inviteID, invitee),
 	}
@@ -1061,7 +1061,7 @@ func TestCompleteInviteRejectsGenerationMismatch(t *testing.T) {
 	}
 
 	completeReq := completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      1, // the inviter's own real generation is 0
 		Admission:       signedAdmission(t, h, creator, groupID, inviteID, invitee),
 	}
@@ -1119,7 +1119,7 @@ func TestCompleteInviteAlreadyMemberCleansUpInviteRows(t *testing.T) {
 	}
 
 	completeReq := completeInviteRequest{
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       signedAdmission(t, h, creator, groupID, inviteID, invitee),
 	}

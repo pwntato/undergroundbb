@@ -25,13 +25,11 @@ import {
 } from './credential-material.js'
 import { compositeSign, COMPOSITE_SEED_SIZE } from './composite.js'
 import * as ed25519 from './ed25519.js'
-import { wrapToIdentity } from './halves.js'
 import { encodeKeyBundle } from './keybundle.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest } from './key-rotation.js'
 import type { RecoveryMaterial } from './worker-protocol.js'
 import { resealPreferences, type WirePreferencesBlob } from './preferences.js'
-import type { Wrapped } from './x25519.js'
-import { XWING_SEED_SIZE } from './xwing.js'
+import { hybridWrap, XWING_SEED_SIZE, type HybridWrapped } from './xwing.js'
 
 /**
  * The new keys of a rotation that has begun and not yet committed: the same
@@ -57,14 +55,14 @@ export function beginKeyRotation(keys: LiveKeys): {
   return {
     pending,
     newSigningPublicKey: bytesToBase64(pending.compositeKey.publicKey),
-    newWrappingPublicKey: bytesToBase64(pending.xwingKey.publicKey),
+    newWrappingPublicKey: bytesToBase64(pending.wrappingKey.publicKey),
   }
 }
 
 export interface WrapHandoffRequest {
   readonly groupId: string
   /** The caller's own entry point in the group and the generation it is at. */
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly generation: number
 }
 
@@ -84,13 +82,13 @@ export async function wrapHandoff(
   pending: PendingRotation,
   req: WrapHandoffRequest,
 ): Promise<HandoffWrap> {
-  const own: Wrapped = {
-    ephemeralPub: base64ToBytes(req.ownWrappedGroupKey.ephemeralPub),
+  const own: HybridWrapped = {
+    kemCiphertext: base64ToBytes(req.ownWrappedGroupKey.kemCiphertext),
     nonce: base64ToBytes(req.ownWrappedGroupKey.nonce),
     ciphertext: base64ToBytes(req.ownWrappedGroupKey.ciphertext),
   }
   const groupKey = await unwrapOwnGroupKey(keys, req.groupId, own, req.generation)
-  const wrapped = await wrapToIdentity(
+  const wrapped = await hybridWrap(
     pending.wrappingKey.publicKey,
     groupKey,
     handoffWrapAAD(keys.userId, req.groupId, req.generation, pending.wrappingKey.publicKey),
@@ -181,13 +179,13 @@ export async function signKeyRotation(
 
   const bundle = encodeKeyBundle({
     signingSeed: pending.compositeKey.seed,
-    wrappingSeed: pending.xwingKey.seed,
+    wrappingSeed: pending.wrappingKey.seed,
   })
   const credentials = await wrapNewCredentials(keys.userId, req.newPassword, bundle, onProgress)
   const preferencesBlob =
     req.preferencesBlob === undefined
       ? undefined
-      : await resealPreferences(keys, pending.xwingKey.seed, req.preferencesBlob)
+      : await resealPreferences(keys, pending.wrappingKey.seed, req.preferencesBlob)
 
   return {
     signedDay,

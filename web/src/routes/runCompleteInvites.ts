@@ -31,7 +31,7 @@ export interface OwnMembershipForCompletion {
   /** The caller's own current grant address, signed into the admission (#178). */
   readonly grantSortKey: string
   readonly wrappedGroupKey: {
-    readonly ephemeralPub: string
+    readonly kemCiphertext: string
     readonly nonce: string
     readonly ciphertext: string
   }
@@ -56,14 +56,14 @@ export interface CompleteInvitesDeps {
     readonly inviteId: string
     readonly groupId: string
     readonly ownWrappedGroupKey: {
-      readonly ephemeralPub: string
+      readonly kemCiphertext: string
       readonly nonce: string
       readonly ciphertext: string
     }
     readonly ownGeneration: number
     readonly invitedUserId: string
     readonly invitedEd25519PublicKey: string
-    readonly invitedX25519PublicKey: string
+    readonly invitedWrappingPublicKey: string
     readonly inviteMAC: string
     readonly inviterGrantRef: string
     readonly day: string
@@ -72,7 +72,7 @@ export interface CompleteInvitesDeps {
     inviteId: string,
     req: {
       readonly wrappedGroupKey: {
-        readonly ephemeralPub: string
+        readonly kemCiphertext: string
         readonly nonce: string
         readonly ciphertext: string
       }
@@ -98,7 +98,7 @@ export interface CompletionOutcome {
  * AcceptanceSignature against the invitee's own signed keys (NEVER trusting
  * that the server already checked it: this client's own verification is
  * what actually protects the handshake, per docs/DESIGN.md's "wraps the
- * group key to the X25519 key that was signed in step 2 -- never to a key
+ * group key to the X-Wing key that was signed in step 2 -- never to a key
  * the server offers unilaterally"), then unwraps its own group key and
  * re-wraps it to the invitee, then posts the result.
  *
@@ -147,7 +147,7 @@ async function completeOne(
     const payload = inviteAcceptancePayload(
       invite.inviteId,
       base64ToBytes(invite.invitedEd25519PublicKey),
-      base64ToBytes(invite.invitedX25519PublicKey),
+      base64ToBytes(invite.invitedWrappingPublicKey),
     )
     const verified = verifyRecord(
       base64ToBytes(invite.invitedEd25519PublicKey),
@@ -182,7 +182,7 @@ async function completeOne(
       ownGeneration: membership.generation,
       invitedUserId: invite.invitedUserId,
       invitedEd25519PublicKey: invite.invitedEd25519PublicKey,
-      invitedX25519PublicKey: invite.invitedX25519PublicKey,
+      invitedWrappingPublicKey: invite.invitedWrappingPublicKey,
       inviteMAC: invite.inviteMAC,
       inviterGrantRef: membership.grantSortKey,
       day: new Date((deps.now ?? Date.now)()).toISOString().slice(0, 10),

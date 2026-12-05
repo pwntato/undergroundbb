@@ -83,10 +83,17 @@ import { normalizeRecoveryCode } from './recovery-code.js'
 import { evaluatePin } from './pin.js'
 import { signedPayload } from './payload.js'
 import { decodePost, encodePost } from './post.js'
-import { verifyRecord, wrapToIdentity } from './halves.js'
-import { InvalidPublicKeyError, unwrap } from './x25519.js'
-import { generateXWingKey, XWING_PUBLIC_KEY_SIZE } from './xwing.js'
-import { testLiveKeys, testSigningKey } from './identity.testkit.js'
+import { verifyRecord } from './halves.js'
+import {
+  generateXWingKey,
+  hybridUnwrap,
+  hybridWrap,
+  InvalidPublicKeyError,
+  XWING_CIPHERTEXT_SIZE,
+  XWING_PUBLIC_KEY_SIZE,
+  type XWingKey,
+} from './xwing.js'
+import { testLiveKeys, testSigningKey, testWrappingKey } from './identity.testkit.js'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -372,12 +379,12 @@ describe('group creation signing', () => {
     // wrapping private key and the correct AAD -- the actual round trip
     // this whole function exists to make possible, and the bug this test
     // was added to catch: an earlier draft dropped groupKeyWrapped's
-    // ephemeralPub entirely, which made this unwrap always fail.
+    // kemCiphertext entirely, which made this unwrap always fail.
     const wrapAAD = memberWrapAAD(groupId, USER_ID, 0)
-    const unwrapped = await unwrap(
-      keys.wrappingKey.privateKey,
+    const unwrapped = await hybridUnwrap(
+      keys.wrappingKey,
       {
-        ephemeralPub: base64ToBytes(result.groupKeyWrapped.ephemeralPub),
+        kemCiphertext: base64ToBytes(result.groupKeyWrapped.kemCiphertext),
         nonce: base64ToBytes(result.groupKeyWrapped.nonce),
         ciphertext: base64ToBytes(result.groupKeyWrapped.ciphertext),
       },
@@ -389,10 +396,10 @@ describe('group creation signing', () => {
     // wrap is actually bound to this group and member, not merely present.
     const wrongAad = memberWrapAAD('a-different-group', USER_ID, 0)
     await expect(
-      unwrap(
-        keys.wrappingKey.privateKey,
+      hybridUnwrap(
+        keys.wrappingKey,
         {
-          ephemeralPub: base64ToBytes(result.groupKeyWrapped.ephemeralPub),
+          kemCiphertext: base64ToBytes(result.groupKeyWrapped.kemCiphertext),
           nonce: base64ToBytes(result.groupKeyWrapped.nonce),
           ciphertext: base64ToBytes(result.groupKeyWrapped.ciphertext),
         },
@@ -486,8 +493,8 @@ describe('decryptGroupNames', () => {
     const groupId = 'group-uuid-test-chain'
     const keyAtGeneration0 = new Uint8Array(32).fill(8)
     const { keys, wrappedGroupKey } = await setUpMemberWithGroup(groupId, keyAtGeneration0)
-    const fromWire = (w: { ephemeralPub: string; nonce: string; ciphertext: string }) => ({
-      ephemeralPub: base64ToBytes(w.ephemeralPub),
+    const fromWire = (w: { kemCiphertext: string; nonce: string; ciphertext: string }) => ({
+      kemCiphertext: base64ToBytes(w.kemCiphertext),
       nonce: base64ToBytes(w.nonce),
       ciphertext: base64ToBytes(w.ciphertext),
     })
@@ -748,14 +755,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(54)
       const key1 = new Uint8Array(32).fill(55)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const own1 = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -876,14 +883,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(43)
       const key1 = new Uint8Array(32).fill(44)
       const { keys, wrappedGroupKey: wrapped0 } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const own1 = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -1034,14 +1041,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(23)
       const key1 = new Uint8Array(32).fill(24)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const wrappedGroupKey = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -1280,14 +1287,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(63)
       const key1 = new Uint8Array(32).fill(64)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const wrappedGroupKey = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -1391,14 +1398,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(72)
       const key1 = new Uint8Array(32).fill(73)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const wrappedGroupKey = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -1585,14 +1592,14 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(75)
       const key1 = new Uint8Array(32).fill(76)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrapToIdentity(
+      const wrapped1 = await hybridWrap(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
       )
       const link0 = await encrypt(key1, key0, genKeyAAD(groupId, 0))
       const wrappedGroupKey = {
-        ephemeralPub: bytesToBase64(wrapped1.ephemeralPub),
+        kemCiphertext: bytesToBase64(wrapped1.kemCiphertext),
         nonce: bytesToBase64(wrapped1.nonce),
         ciphertext: bytesToBase64(wrapped1.ciphertext),
       }
@@ -1826,7 +1833,7 @@ describe('invite handshake round trip', () => {
   // key (reusing signGroupCreation exactly as setUpMemberWithGroup does
   // above), invitee signs step 2 with their OWN real keys, inviter's
   // completeInvite unwraps its own copy and re-wraps to the invitee's real
-  // X25519 public key -- and the invitee can actually unwrap the result
+  // X-Wing public key -- and the invitee can actually unwrap the result
   // with their own real private key. This is the property the whole
   // handshake exists to deliver; nothing short of an end-to-end run with
   // two real keypairs can prove it.
@@ -1838,7 +1845,7 @@ describe('invite handshake round trip', () => {
 
     const created = await signGroupCreation(inviter, groupId, groupKey)
     const ownWrappedGroupKey = {
-      ephemeralPub: base64ToBytes(created.groupKeyWrapped.ephemeralPub),
+      kemCiphertext: base64ToBytes(created.groupKeyWrapped.kemCiphertext),
       nonce: base64ToBytes(created.groupKeyWrapped.nonce),
       ciphertext: base64ToBytes(created.groupKeyWrapped.ciphertext),
     }
@@ -1929,10 +1936,10 @@ describe('invite handshake round trip', () => {
     // The invitee can now unwrap THEIR OWN copy with their own real
     // wrapping private key and the AAD their future MEMBER# item carries.
     const inviteeUnwrapAAD = memberWrapAAD(groupId, INVITEE_ID, 0)
-    const unwrapped = await unwrap(
-      invitee.wrappingKey.privateKey,
+    const unwrapped = await hybridUnwrap(
+      invitee.wrappingKey,
       {
-        ephemeralPub: base64ToBytes(completed.wrappedGroupKey.ephemeralPub),
+        kemCiphertext: base64ToBytes(completed.wrappedGroupKey.kemCiphertext),
         nonce: base64ToBytes(completed.wrappedGroupKey.nonce),
         ciphertext: base64ToBytes(completed.wrappedGroupKey.ciphertext),
       },
@@ -1941,14 +1948,14 @@ describe('invite handshake round trip', () => {
     expect(unwrapped).toEqual(groupKey)
 
     // The INVITER's own private key must NOT be able to unwrap the
-    // invitee's copy -- it was wrapped to a different X25519 public key
+    // invitee's copy -- it was wrapped to a different X-Wing public key
     // entirely, so this proves completeInvite actually re-wrapped to the
     // invitee rather than, say, silently reusing the inviter's own wrap.
     await expect(
-      unwrap(
-        inviter.wrappingKey.privateKey,
+      hybridUnwrap(
+        inviter.wrappingKey,
         {
-          ephemeralPub: base64ToBytes(completed.wrappedGroupKey.ephemeralPub),
+          kemCiphertext: base64ToBytes(completed.wrappedGroupKey.kemCiphertext),
           nonce: base64ToBytes(completed.wrappedGroupKey.nonce),
           ciphertext: base64ToBytes(completed.wrappedGroupKey.ciphertext),
         },
@@ -1961,10 +1968,10 @@ describe('invite handshake round trip', () => {
     // wrap is bound to the invitee's identity, not just their key.
     const wrongAad = memberWrapAAD(groupId, INVITER_ID, 0)
     await expect(
-      unwrap(
-        invitee.wrappingKey.privateKey,
+      hybridUnwrap(
+        invitee.wrappingKey,
         {
-          ephemeralPub: base64ToBytes(completed.wrappedGroupKey.ephemeralPub),
+          kemCiphertext: base64ToBytes(completed.wrappedGroupKey.kemCiphertext),
           nonce: base64ToBytes(completed.wrappedGroupKey.nonce),
           ciphertext: base64ToBytes(completed.wrappedGroupKey.ciphertext),
         },
@@ -1974,7 +1981,7 @@ describe('invite handshake round trip', () => {
   })
 
   // This is the actual defect PR #146's round-1 review found: a malicious
-  // server can mint its own Ed25519/X25519 keypair, self-sign a step-2
+  // server can mint its own signing/wrapping keypair, self-sign a step-2
   // payload under crypto.ContextInvite, and serve that as if it came from
   // the real invitee. Plain signature verification (the block above)
   // cannot catch this -- the keys and the signature are mutually
@@ -2067,7 +2074,7 @@ describe('invite handshake round trip', () => {
 
     const created = await signGroupCreation(inviter, groupId, groupKey)
     const ownWrappedGroupKey = {
-      ephemeralPub: base64ToBytes(created.groupKeyWrapped.ephemeralPub),
+      kemCiphertext: base64ToBytes(created.groupKeyWrapped.kemCiphertext),
       nonce: base64ToBytes(created.groupKeyWrapped.nonce),
       ciphertext: base64ToBytes(created.groupKeyWrapped.ciphertext),
     }
@@ -2079,10 +2086,7 @@ describe('invite handshake round trip', () => {
     // travelled only in the link's fragment, which this "server" never
     // saw either).
     const forgedSigningKey = testSigningKey()
-    const forgedWrappingKey = {
-      privateKey: new Uint8Array(32).fill(5),
-      publicKey: new Uint8Array(32).fill(6),
-    }
+    const forgedWrappingKey = testWrappingKey()
     const forgedPayload = inviteAcceptancePayload(
       inviteId,
       forgedSigningKey.publicKey,
@@ -2289,8 +2293,8 @@ describe('group key rotation (#58)', () => {
     return keys
   }
 
-  const wire = (w: { ephemeralPub: string; nonce: string; ciphertext: string }) => ({
-    ephemeralPub: base64ToBytes(w.ephemeralPub),
+  const wire = (w: { kemCiphertext: string; nonce: string; ciphertext: string }) => ({
+    kemCiphertext: base64ToBytes(w.kemCiphertext),
     nonce: base64ToBytes(w.nonce),
     ciphertext: base64ToBytes(w.ciphertext),
   })
@@ -2348,8 +2352,8 @@ describe('group key rotation (#58)', () => {
     expect(started.generation).toBe(1)
 
     // The remover's own entry is at the new generation and yields the NEW key.
-    const newKey = await unwrap(
-      admin.wrappingKey.privateKey,
+    const newKey = await hybridUnwrap(
+      admin.wrappingKey,
       wire(started.removerWrappedKey),
       memberWrapAAD(GROUP_ID, ADMIN_ID, 1),
     )
@@ -2378,8 +2382,8 @@ describe('group key rotation (#58)', () => {
 
     // The new key is bound to generation 1, not 0.
     await expect(
-      unwrap(
-        admin.wrappingKey.privateKey,
+      hybridUnwrap(
+        admin.wrappingKey,
         wire(started.removerWrappedKey),
         memberWrapAAD(GROUP_ID, ADMIN_ID, 0),
       ),
@@ -2390,7 +2394,7 @@ describe('group key rotation (#58)', () => {
     const admin = await realUserKeys(ADMIN_ID, 'admin-password-rekey')
     const oldKey = new Uint8Array(32).fill(7)
     // The row is the old group key wrapped to the account's (new) wrapping key.
-    const row = await wrapToIdentity(
+    const row = await hybridWrap(
       admin.wrappingKey.publicKey,
       oldKey,
       handoffWrapAAD(ADMIN_ID, GROUP_ID, 3, admin.wrappingKey.publicKey),
@@ -2400,8 +2404,8 @@ describe('group key rotation (#58)', () => {
 
     // The caller's entry at the new generation yields the NEW key, and the link
     // holds the handed-off key under it, bound to generation 3.
-    const newKey = await unwrap(
-      admin.wrappingKey.privateKey,
+    const newKey = await hybridUnwrap(
+      admin.wrappingKey,
       wire(started.removerWrappedKey),
       memberWrapAAD(GROUP_ID, ADMIN_ID, 4),
     )
@@ -2454,28 +2458,28 @@ describe('group key rotation (#58)', () => {
     expect(started.generation).toBe(1)
 
     // Both copies hold the same NEW key, each bound to its own owner and generation.
-    const adminKey = await unwrap(
-      admin.wrappingKey.privateKey,
+    const adminKey = await hybridUnwrap(
+      admin.wrappingKey,
       wire(started.removerWrappedKey),
       memberWrapAAD(GROUP_ID, ADMIN_ID, 1),
     )
-    const memberKey = await unwrap(
-      member.wrappingKey.privateKey,
+    const memberKey = await hybridUnwrap(
+      member.wrappingKey,
       wire(started.memberWrappedKey),
       memberWrapAAD(GROUP_ID, CAROL_ID, 1),
     )
     expect(memberKey).toEqual(adminKey)
     expect(memberKey).not.toEqual(oldKey)
     await expect(
-      unwrap(
-        member.wrappingKey.privateKey,
+      hybridUnwrap(
+        member.wrappingKey,
         wire(started.memberWrappedKey),
         memberWrapAAD(GROUP_ID, CAROL_ID, 0),
       ),
     ).rejects.toThrow()
     await expect(
-      unwrap(
-        member.wrappingKey.privateKey,
+      hybridUnwrap(
+        member.wrappingKey,
         wire(started.memberWrappedKey),
         memberWrapAAD(GROUP_ID, ADMIN_ID, 1),
       ),
@@ -2530,7 +2534,7 @@ describe('group key rotation (#58)', () => {
   it("self-wrap: moves the handed-off key to the caller's entry at the same generation (#62)", async () => {
     const member = await realUserKeys(CAROL_ID, 'carol-password-selfwrap')
     const groupKey = new Uint8Array(32).fill(9)
-    const row = await wrapToIdentity(
+    const row = await hybridWrap(
       member.wrappingKey.publicKey,
       groupKey,
       handoffWrapAAD(CAROL_ID, GROUP_ID, 0, member.wrappingKey.publicKey),
@@ -2538,11 +2542,7 @@ describe('group key rotation (#58)', () => {
     const entry = await selfWrapFromHandoff(member, GROUP_ID, 0, row)
     // It opens as the caller's own entry, and it is the very same key.
     expect(
-      await unwrap(
-        member.wrappingKey.privateKey,
-        wire(entry),
-        memberWrapAAD(GROUP_ID, CAROL_ID, 0),
-      ),
+      await hybridUnwrap(member.wrappingKey, wire(entry), memberWrapAAD(GROUP_ID, CAROL_ID, 0)),
     ).toEqual(groupKey)
     // Bound to the entry's AAD: not as a handoff row, nor at another generation or group.
     for (const aad of [
@@ -2551,7 +2551,7 @@ describe('group key rotation (#58)', () => {
       memberWrapAAD('other-group', CAROL_ID, 0),
       memberWrapAAD(GROUP_ID, ADMIN_ID, 0),
     ]) {
-      await expect(unwrap(member.wrappingKey.privateKey, wire(entry), aad)).rejects.toThrow()
+      await expect(hybridUnwrap(member.wrappingKey, wire(entry), aad)).rejects.toThrow()
     }
   })
 
@@ -2560,21 +2560,17 @@ describe('group key rotation (#58)', () => {
     const groupKey = new Uint8Array(32).fill(9)
     const aad = (group: string, gen: number) =>
       handoffWrapAAD(CAROL_ID, group, gen, member.wrappingKey.publicKey)
-    const swapped = await wrapToIdentity(
-      member.wrappingKey.publicKey,
-      groupKey,
-      aad('other-group', 0),
-    )
+    const swapped = await hybridWrap(member.wrappingKey.publicKey, groupKey, aad('other-group', 0))
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, swapped)).rejects.toThrow()
-    const wrongGen = await wrapToIdentity(member.wrappingKey.publicKey, groupKey, aad(GROUP_ID, 1))
+    const wrongGen = await hybridWrap(member.wrappingKey.publicKey, groupKey, aad(GROUP_ID, 1))
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, wrongGen)).rejects.toThrow()
-    const memberEntry = await wrapToIdentity(
+    const memberEntry = await hybridWrap(
       member.wrappingKey.publicKey,
       groupKey,
       memberWrapAAD(GROUP_ID, CAROL_ID, 0),
     )
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, memberEntry)).rejects.toThrow()
-    const short = await wrapToIdentity(
+    const short = await hybridWrap(
       member.wrappingKey.publicKey,
       new Uint8Array(16),
       aad(GROUP_ID, 0),
@@ -2587,11 +2583,11 @@ describe('group key rotation (#58)', () => {
     const oldKey = new Uint8Array(32).fill(7)
     const aad = (group: string, gen: number) =>
       handoffWrapAAD(ADMIN_ID, group, gen, admin.wrappingKey.publicKey)
-    const swapped = await wrapToIdentity(admin.wrappingKey.publicKey, oldKey, aad('other-group', 3))
+    const swapped = await hybridWrap(admin.wrappingKey.publicKey, oldKey, aad('other-group', 3))
     await expect(startSelfRekey(admin, GROUP_ID, 3, swapped)).rejects.toThrow()
-    const wrongGen = await wrapToIdentity(admin.wrappingKey.publicKey, oldKey, aad(GROUP_ID, 2))
+    const wrongGen = await hybridWrap(admin.wrappingKey.publicKey, oldKey, aad(GROUP_ID, 2))
     await expect(startSelfRekey(admin, GROUP_ID, 3, wrongGen)).rejects.toThrow()
-    const memberEntry = await wrapToIdentity(
+    const memberEntry = await hybridWrap(
       admin.wrappingKey.publicKey,
       oldKey,
       memberWrapAAD(GROUP_ID, ADMIN_ID, 3),
@@ -2628,19 +2624,19 @@ describe('group key rotation (#58)', () => {
   it('re-wraps the SAME new key to a member, readable only by them at that generation', async () => {
     const { admin, started } = await startedRotation()
     const carol = await realUserKeys(CAROL_ID, 'carol-password-rot')
-    const newKey = await unwrap(
-      admin.wrappingKey.privateKey,
+    const newKey = await hybridUnwrap(
+      admin.wrappingKey,
       wire(started.removerWrappedKey),
       memberWrapAAD(GROUP_ID, ADMIN_ID, 1),
     )
 
     // A resumed run re-derives the key from the admin's OWN entry at gen 1.
     const wraps = await rewrapGroupKey(admin, GROUP_ID, wire(started.removerWrappedKey), 1, [
-      { userId: CAROL_ID, x25519PublicKey: carol.wrappingKey.publicKey },
+      { userId: CAROL_ID, wrappingPublicKey: carol.wrappingKey.publicKey },
     ])
     expect(wraps).toHaveLength(1)
-    const carolsKey = await unwrap(
-      carol.wrappingKey.privateKey,
+    const carolsKey = await hybridUnwrap(
+      carol.wrappingKey,
       wire(wraps[0]!.wrappedKey),
       memberWrapAAD(GROUP_ID, CAROL_ID, 1),
     )
@@ -2648,22 +2644,22 @@ describe('group key rotation (#58)', () => {
 
     // Bound to carol's identity and the generation; not readable by the admin.
     await expect(
-      unwrap(
-        carol.wrappingKey.privateKey,
+      hybridUnwrap(
+        carol.wrappingKey,
         wire(wraps[0]!.wrappedKey),
         memberWrapAAD(GROUP_ID, ADMIN_ID, 1),
       ),
     ).rejects.toThrow()
     await expect(
-      unwrap(
-        carol.wrappingKey.privateKey,
+      hybridUnwrap(
+        carol.wrappingKey,
         wire(wraps[0]!.wrappedKey),
         memberWrapAAD(GROUP_ID, CAROL_ID, 0),
       ),
     ).rejects.toThrow()
     await expect(
-      unwrap(
-        admin.wrappingKey.privateKey,
+      hybridUnwrap(
+        admin.wrappingKey,
         wire(wraps[0]!.wrappedKey),
         memberWrapAAD(GROUP_ID, CAROL_ID, 1),
       ),
@@ -2675,12 +2671,12 @@ describe('group key rotation (#58)', () => {
     const own = wire(started.removerWrappedKey)
     await expect(
       rewrapGroupKey(admin, GROUP_ID, own, 1, [
-        { userId: ADMIN_ID, x25519PublicKey: admin.wrappingKey.publicKey },
+        { userId: ADMIN_ID, wrappingPublicKey: admin.wrappingKey.publicKey },
       ]),
     ).rejects.toThrow(/caller/)
     await expect(
       rewrapGroupKey(admin, GROUP_ID, own, 1, [
-        { userId: CAROL_ID, x25519PublicKey: new Uint8Array(31) },
+        { userId: CAROL_ID, wrappingPublicKey: new Uint8Array(31) },
       ]),
     ).rejects.toThrow(InvalidPublicKeyError)
   })
@@ -2698,12 +2694,12 @@ describe('group key rotation (#58)', () => {
     lowOrder.fill(0, XWING_PUBLIC_KEY_SIZE - 32)
     for (const key of [bareX25519, lowOrder]) {
       await expect(
-        rewrapGroupKey(admin, GROUP_ID, own, 1, [{ userId: CAROL_ID, x25519PublicKey: key }]),
+        rewrapGroupKey(admin, GROUP_ID, own, 1, [{ userId: CAROL_ID, wrappingPublicKey: key }]),
       ).rejects.toThrow(InvalidPublicKeyError)
     }
     // The same member's real X-Wing key is wrapped to.
     const ok = await rewrapGroupKey(admin, GROUP_ID, own, 1, [
-      { userId: CAROL_ID, x25519PublicKey: carol },
+      { userId: CAROL_ID, wrappingPublicKey: carol },
     ])
     expect(ok).toHaveLength(1)
   })
@@ -2713,7 +2709,7 @@ describe('group key rotation (#58)', () => {
     const carol = await realUserKeys(CAROL_ID, 'carol-password-rot-2')
     await expect(
       rewrapGroupKey(admin, GROUP_ID, wire(started.removerWrappedKey), 0, [
-        { userId: CAROL_ID, x25519PublicKey: carol.wrappingKey.publicKey },
+        { userId: CAROL_ID, wrappingPublicKey: carol.wrappingKey.publicKey },
       ]),
     ).rejects.toThrow()
   })
@@ -2818,5 +2814,151 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
     expect(verifies(C, `${DESIGNATION}x`, claimSortKey)).toBe(false)
     expect(verifies(C, DESIGNATION, `${claimSortKey}x`)).toBe(false)
     expect(verifies(ed25519.SigningContext.RoleGrant, DESIGNATION, claimSortKey)).toBe(false)
+  })
+})
+
+// #403: every place the client wraps a group key writes a hybrid X-Wing wrap,
+// and every place that wraps to a key the server served refuses one with no
+// ML-KEM half (a bare X25519 key, the downgrade an untrusted server would
+// try) or a low-order X25519 half. rewrapGroupKey, which the DM, join request,
+// readmit and approve flows all wrap through, is covered in the rotation
+// tests above; wrapHandoff in rotation-material.test.ts.
+describe('every wrap site writes a hybrid wrap (#403)', () => {
+  const ADMIN_ID = '66666666-6666-4666-8666-666666666666'
+  const MEMBER_ID = '77777777-7777-4777-8777-777777777777'
+  const GROUP_ID = 'group-uuid-hybrid-1'
+  const GRANT_REF = `GRANT#${ADMIN_ID}#2026-12-04#a1b2c3d4e5f6a1b2`
+  const DAY = '2026-12-04'
+
+  async function realUserKeys(userId: string, password: string) {
+    const signup = await generateSignupMaterial(userId, password, () => {})
+    const { keys } = await completeLogin({
+      password,
+      salt: signup.salt,
+      argon2Params: signup.argon2Params,
+      wrappedPrivateKeys: signup.wrappedPrivateKeys,
+      userId,
+      nonce: Buffer.from([8, 8, 8, 8]).toString('base64'),
+    })
+    return keys
+  }
+
+  const wire = (w: { kemCiphertext: string; nonce: string; ciphertext: string }) => ({
+    kemCiphertext: base64ToBytes(w.kemCiphertext),
+    nonce: base64ToBytes(w.nonce),
+    ciphertext: base64ToBytes(w.ciphertext),
+  })
+
+  /** Opens w as recipient's entry, which only a hybrid wrap to them can do. */
+  async function expectHybridTo(
+    recipient: { readonly wrappingKey: XWingKey },
+    w: { kemCiphertext: string; nonce: string; ciphertext: string },
+    aad: Uint8Array,
+  ) {
+    expect(base64ToBytes(w.kemCiphertext)).toHaveLength(XWING_CIPHERTEXT_SIZE)
+    expect(await hybridUnwrap(recipient.wrappingKey, wire(w), aad)).toHaveLength(32)
+  }
+
+  /** Served keys with no usable ML-KEM half, or a low-order X25519 half. */
+  function servedBadKeys(real: Uint8Array): Uint8Array[] {
+    const bareX25519 = real.slice(XWING_PUBLIC_KEY_SIZE - 32)
+    const lowOrder = Uint8Array.from(real)
+    lowOrder.fill(0, XWING_PUBLIC_KEY_SIZE - 32)
+    return [bareX25519, lowOrder]
+  }
+
+  it("wraps to the caller's own key at group creation, rotation, self re-key and self-wrap", async () => {
+    const admin = await realUserKeys(ADMIN_ID, 'admin-password-hybrid')
+    const created = await signGroupCreation(admin, GROUP_ID, new Uint8Array(32).fill(1))
+    await expectHybridTo(admin, created.groupKeyWrapped, memberWrapAAD(GROUP_ID, ADMIN_ID, 0))
+
+    const rotated = await startGroupRotation(
+      admin,
+      GROUP_ID,
+      wire(created.groupKeyWrapped),
+      0,
+      MEMBER_ID,
+    )
+    await expectHybridTo(admin, rotated.removerWrappedKey, memberWrapAAD(GROUP_ID, ADMIN_ID, 1))
+
+    const row = await hybridWrap(
+      admin.wrappingKey.publicKey,
+      new Uint8Array(32).fill(2),
+      handoffWrapAAD(ADMIN_ID, GROUP_ID, 3, admin.wrappingKey.publicKey),
+    )
+    const rekeyed = await startSelfRekey(admin, GROUP_ID, 3, row)
+    await expectHybridTo(admin, rekeyed.removerWrappedKey, memberWrapAAD(GROUP_ID, ADMIN_ID, 4))
+    const selfWrapped = await selfWrapFromHandoff(admin, GROUP_ID, 3, row)
+    await expectHybridTo(admin, selfWrapped, memberWrapAAD(GROUP_ID, ADMIN_ID, 3))
+  })
+
+  it('approval re-key wraps to the member hybrid, and refuses a key with no ML-KEM half', async () => {
+    const admin = await realUserKeys(ADMIN_ID, 'admin-password-hybrid-2')
+    const member = await realUserKeys(MEMBER_ID, 'member-password-hybrid-2')
+    const created = await signGroupCreation(admin, GROUP_ID, new Uint8Array(32).fill(1))
+    const entry = wire(created.groupKeyWrapped)
+
+    const started = await startApprovalRekey(
+      admin,
+      GROUP_ID,
+      entry,
+      0,
+      MEMBER_ID,
+      member.wrappingKey.publicKey,
+    )
+    await expectHybridTo(admin, started.removerWrappedKey, memberWrapAAD(GROUP_ID, ADMIN_ID, 1))
+    await expectHybridTo(member, started.memberWrappedKey, memberWrapAAD(GROUP_ID, MEMBER_ID, 1))
+
+    for (const bad of servedBadKeys(member.wrappingKey.publicKey)) {
+      await expect(
+        startApprovalRekey(admin, GROUP_ID, entry, 0, MEMBER_ID, bad),
+      ).rejects.toBeInstanceOf(InvalidPublicKeyError)
+    }
+  })
+
+  it('completeInvite wraps to the invitee hybrid, and refuses a signed key with no ML-KEM half', async () => {
+    const inviter = await realUserKeys(ADMIN_ID, 'inviter-password-hybrid')
+    const invitee = await realUserKeys(MEMBER_ID, 'invitee-password-hybrid')
+    const created = await signGroupCreation(inviter, GROUP_ID, new Uint8Array(32).fill(1))
+    const own = wire(created.groupKeyWrapped)
+    const inviteId = 'invite-uuid-hybrid-1'
+    const macKey = deriveInviteMACKey(inviter.signingKey.seed, inviteId)
+
+    const acceptance = await signInviteAcceptance(invitee, inviteId, macKey)
+    const completed = await completeInvite(
+      inviter,
+      inviteId,
+      GROUP_ID,
+      own,
+      0,
+      MEMBER_ID,
+      invitee.signingKey.publicKey,
+      invitee.wrappingKey.publicKey,
+      base64ToBytes(acceptance.inviteMAC),
+      GRANT_REF,
+      DAY,
+    )
+    await expectHybridTo(invitee, completed.wrappedGroupKey, memberWrapAAD(GROUP_ID, MEMBER_ID, 0))
+
+    // Even when the invitee really signed the bad key and the MAC is right,
+    // so every earlier check passes, nothing is wrapped to it.
+    for (const bad of servedBadKeys(invitee.wrappingKey.publicKey)) {
+      const payload = inviteAcceptancePayload(inviteId, invitee.signingKey.publicKey, bad)
+      await expect(
+        completeInvite(
+          inviter,
+          inviteId,
+          GROUP_ID,
+          own,
+          0,
+          MEMBER_ID,
+          invitee.signingKey.publicKey,
+          bad,
+          computeInviteMAC(macKey, payload),
+          GRANT_REF,
+          DAY,
+        ),
+      ).rejects.toBeInstanceOf(InvalidPublicKeyError)
+    }
   })
 })

@@ -36,7 +36,7 @@ func KeyRotationPayload(userUUID string, oldSigning, oldWrapping, newSigning, ne
 }
 
 // HandoffWrapAAD builds the AAD for a rotation handoff row's wrap of a group
-// key to the user's NEW X25519 key -- see docs/DESIGN.md's AAD table,
+// key to the user's NEW X-Wing key -- see docs/DESIGN.md's AAD table,
 // "Rotation handoff wrap." It binds the user, the group, the generation and
 // the public key the key is wrapped to, so an operator cannot swap two
 // HANDOFF# rows (group A's key would land in group B's chain) and a row

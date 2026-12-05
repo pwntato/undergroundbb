@@ -81,7 +81,7 @@ type CreateJoinRequestInput struct {
 	RequesterUserID   string
 	RequestID         string
 	Ed25519PublicKey  []byte
-	X25519PublicKey   []byte
+	WrappingPublicKey []byte
 	Signature         []byte
 	RequesterKeyEpoch uint64
 }
@@ -100,14 +100,14 @@ func (c *Client) CreateJoinRequest(ctx context.Context, in CreateJoinRequestInpu
 			GSI1PK: "USER#" + in.RequesterUserID,
 			GSI1SK: joinRequestPrefix + inviteDaySuffix(now),
 		},
-		TTL:              RoundUpToEndOfUTCDay(now.Add(JoinRequestPendingTTL)).Unix(),
-		RequestID:        in.RequestID,
-		GroupID:          in.GroupID,
-		RequesterUserID:  in.RequesterUserID,
-		Status:           models.JoinRequestPending,
-		Ed25519PublicKey: in.Ed25519PublicKey,
-		X25519PublicKey:  in.X25519PublicKey,
-		Signature:        in.Signature,
+		TTL:               RoundUpToEndOfUTCDay(now.Add(JoinRequestPendingTTL)).Unix(),
+		RequestID:         in.RequestID,
+		GroupID:           in.GroupID,
+		RequesterUserID:   in.RequesterUserID,
+		Status:            models.JoinRequestPending,
+		Ed25519PublicKey:  in.Ed25519PublicKey,
+		WrappingPublicKey: in.WrappingPublicKey,
+		Signature:         in.Signature,
 	}
 	item, err := attributevalue.MarshalMap(row)
 	if err != nil {

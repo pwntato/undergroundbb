@@ -300,7 +300,7 @@ function admissionOf(
     inviterUserId: inviter,
     inviteId,
     inviteeEd25519PublicKey: b64(ed),
-    inviteeX25519PublicKey: b64(x),
+    inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
     generation: o.generation ?? 0,
@@ -552,7 +552,7 @@ class Fake {
           revocationMode: 'rotating',
           expirationDays: 0,
           version: 0,
-          wrappedGroupKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+          wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
           ...(this.marker ? { rotation: this.marker } : {}),
         }) as GroupDetail,
       listAllMembers: async () =>
@@ -652,12 +652,12 @@ class Fake {
         this.cryptoRecipients.push(req.recipients.map((r) => r.userId))
         // The key wrapped to must be the one that was pin-checked.
         for (const r of req.recipients) {
-          expect(r.x25519PublicKey).toBe(b64(this.members.get(r.userId)!.person.wrapping))
+          expect(r.wrappingPublicKey).toBe(b64(this.members.get(r.userId)!.person.wrapping))
         }
         return {
           wraps: req.recipients.map((r) => ({
             userId: r.userId,
-            wrappedKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: `for-${r.userId}` },
+            wrappedKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: `for-${r.userId}` },
           })),
         }
       },
@@ -700,7 +700,7 @@ class Fake {
         return {
           generation,
           link: { nonce: 'new-link-n', ciphertext: 'new-link-c' },
-          removerWrappedKey: { ephemeralPub: 'ne', nonce: 'nn', ciphertext: 'nc' },
+          removerWrappedKey: { kemCiphertext: 'ne', nonce: 'nn', ciphertext: 'nc' },
           startSignature: b64(
             sign(
               me,
@@ -2393,7 +2393,7 @@ describe('re-admitting a member', () => {
           req.userId,
           req.subjectUserId,
           base64ToBytes(req.subjectEd25519PublicKey),
-          base64ToBytes(req.subjectX25519PublicKey),
+          base64ToBytes(req.subjectWrappingPublicKey),
           req.inviteId,
           req.inviterGrantRef,
           req.day,
@@ -2416,7 +2416,7 @@ describe('re-admitting a member', () => {
           inviterUserId: ME,
           inviteId: body.inviteId,
           inviteeEd25519PublicKey: b64(m.signing.publicKey),
-          inviteeX25519PublicKey: b64(m.wrapping),
+          inviteeWrappingPublicKey: b64(m.wrapping),
           inviterGrantRef: body.inviterGrantRef,
           day: body.day,
           generation: body.generation,
@@ -2470,7 +2470,7 @@ describe('re-admitting a member', () => {
         groupId: GROUP,
         subjectUserId: x.id,
         subjectEd25519PublicKey: b64(x.signing.publicKey),
-        subjectX25519PublicKey: b64(x.wrapping),
+        subjectWrappingPublicKey: b64(x.wrapping),
         inviteId: INVITE,
         inviterGrantRef: ROOT_REF,
         day: TODAY,
@@ -3326,9 +3326,9 @@ describe('approving a dormant member (#62)', () => {
         return {
           generation: req.ownGeneration + 1,
           link: { nonce: 'ln', ciphertext: 'lc' },
-          removerWrappedKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'own' },
+          removerWrappedKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'own' },
           startSignature: 'sig',
-          memberWrappedKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'member' },
+          memberWrappedKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'member' },
         }
       },
       approveRekey: async (_g, userId, body) => {
@@ -3354,7 +3354,7 @@ describe('approving a dormant member (#62)', () => {
         userId: x.id,
         body: {
           generation: 1,
-          wrappedKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: `for-${x.id}` },
+          wrappedKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: `for-${x.id}` },
           keyEpoch: 1,
         },
       },

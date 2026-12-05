@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -24,7 +23,6 @@ type vectorFile struct {
 	AEADNegative         []aeadNegativeVector         `json:"aead_negative"`
 	Signing              []signingVector              `json:"signing"`
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
-	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
 	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
@@ -104,18 +102,6 @@ type signedPayloadVector struct {
 	CiphertextHex string `json:"ciphertext_hex"`
 	PayloadHex    string `json:"payload_hex"`
 	SignatureHex  string `json:"signature_hex"`
-}
-
-type wrapVector struct {
-	Name              string `json:"name"`
-	RecipientPrivHex  string `json:"recipient_private_key_hex"`
-	RecipientPubHex   string `json:"recipient_public_key_hex"`
-	EphemeralPrivHex  string `json:"ephemeral_private_key_hex"`
-	EphemeralPubHex   string `json:"ephemeral_public_key_hex"`
-	PlaintextHex      string `json:"plaintext_hex"`
-	AADHex            string `json:"aad_hex"`
-	WrappedNonceHex   string `json:"wrapped_nonce_hex"`
-	WrappedCiphertext string `json:"wrapped_ciphertext_hex"`
 }
 
 type xwingWrapVector struct {
@@ -626,48 +612,6 @@ func TestVectorSignedPayload(t *testing.T) {
 			}
 			if !Verify(pub, SigningContext(tc.Context), gotPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over SignedPayload")
-			}
-		})
-	}
-}
-
-func TestVectorWrapping(t *testing.T) {
-	v := loadVectors(t)
-	for _, tc := range v.Wrapping {
-		t.Run(tc.Name, func(t *testing.T) {
-			recipientPriv, err := ecdh.X25519().NewPrivateKey(mustHex(t, tc.RecipientPrivHex))
-			if err != nil {
-				t.Fatal(err)
-			}
-			ephemeralPriv, err := ecdh.X25519().NewPrivateKey(mustHex(t, tc.EphemeralPrivHex))
-			if err != nil {
-				t.Fatal(err)
-			}
-			plaintext := mustHex(t, tc.PlaintextHex)
-			aad := mustHex(t, tc.AADHex)
-			wantNonce := mustHex(t, tc.WrappedNonceHex)
-			wantCiphertext := mustHex(t, tc.WrappedCiphertext)
-
-			wrapped, err := WrapWithEphemeralAndNonce(recipientPriv.PublicKey(), ephemeralPriv, wantNonce, plaintext, aad)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(wrapped.Nonce, wantNonce) {
-				t.Fatalf("nonce = %x, want %x", wrapped.Nonce, wantNonce)
-			}
-			if !bytes.Equal(wrapped.Ciphertext, wantCiphertext) {
-				t.Fatalf("ciphertext = %x, want %x", wrapped.Ciphertext, wantCiphertext)
-			}
-			if !bytes.Equal(wrapped.EphemeralPub, ephemeralPriv.PublicKey().Bytes()) {
-				t.Fatalf("ephemeral pub = %x, want %x", wrapped.EphemeralPub, ephemeralPriv.PublicKey().Bytes())
-			}
-
-			got, err := Unwrap(recipientPriv, wrapped, aad)
-			if err != nil {
-				t.Fatalf("Unwrap: %v", err)
-			}
-			if !bytes.Equal(got, plaintext) {
-				t.Fatalf("Unwrap = %x, want %x", got, plaintext)
 			}
 		})
 	}

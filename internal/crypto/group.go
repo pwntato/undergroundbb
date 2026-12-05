@@ -186,7 +186,7 @@ func WrapRecordPayload(groupID, wrapperUUID, memberUUID string, generation int64
 // says who is a member. A rotating admin checks it before wrapping the new
 // group key to anyone, so a server cannot list an account it made up.
 //
-// inviteeEd25519 and inviteeX25519 are the raw public keys the invitee signed
+// inviteeEd25519 and inviteeWrapping are the raw public keys the invitee signed
 // at acceptance, so the record binds the keys the server must then serve for
 // them. inviterGrantRef is the sort key of the inviter's own current grant
 // (the creator's is the group's root grant; an inviter is always an admin or
@@ -200,13 +200,13 @@ func WrapRecordPayload(groupID, wrapperUUID, memberUUID string, generation int64
 //
 // Same length-prefixed encoding as RoleGrantPayload, and the same warning:
 // this must never change once a real admission has been signed under it.
-func AdmissionPayload(groupID, inviterUUID, inviteeUUID string, inviteeEd25519, inviteeX25519 []byte, inviteID, inviterGrantRef, day string, generation int64) []byte {
+func AdmissionPayload(groupID, inviterUUID, inviteeUUID string, inviteeEd25519, inviteeWrapping []byte, inviteID, inviterGrantRef, day string, generation int64) []byte {
 	fields := [][]byte{
 		[]byte(groupID),
 		[]byte(inviterUUID),
 		[]byte(inviteeUUID),
 		inviteeEd25519,
-		inviteeX25519,
+		inviteeWrapping,
 		[]byte(inviteID),
 		[]byte(inviterGrantRef),
 		[]byte(day),

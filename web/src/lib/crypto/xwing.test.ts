@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { DecryptionFailedError } from './aesgcm.js'
-import { InvalidPublicKeyError } from './x25519.js'
 import {
   generateXWingKey,
   hybridUnwrap,
   hybridWrap,
   hybridWrapDeterministic,
   InvalidCiphertextError,
+  InvalidPublicKeyError,
   XWING_CIPHERTEXT_SIZE,
   XWING_PUBLIC_KEY_SIZE,
   xwingKeyFromSeed,

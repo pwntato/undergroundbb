@@ -46,9 +46,9 @@ const (
 const xwingLabel = `\.//^\`
 
 // hybridWrapInfo labels the HKDF step that turns an X-Wing shared secret into
-// an AES-256-GCM key. It is a new label, never the X25519 wrap's
-// "underground-bb:x25519-wrap:v1", so a key from one scheme can never be
-// mistaken for a key from the other.
+// an AES-256-GCM key. It is a new label, never the removed X25519-only wrap's
+// "underground-bb:x25519-wrap:v1" (#403), so a key from one scheme can never
+// be mistaken for a key from the other.
 const hybridWrapInfo = "underground-bb:xwing-wrap:v1"
 
 // ErrInvalidCiphertext is returned when a hybrid wrap's KEM ciphertext has the
@@ -231,13 +231,21 @@ type HybridWrapped struct {
 
 // HybridWrap wraps plaintext to an X-Wing public key: encapsulate, derive an
 // AES-256-GCM key from the shared secret with HKDF-SHA256 under
-// hybridWrapInfo, and encrypt with a fresh random nonce. It replaces the
-// X25519-only Wrap (#403).
+// hybridWrapInfo, and encrypt with a fresh random nonce. It is the only way
+// a secret is wrapped to a user's key: the X25519-only wrap was removed in
+// #403, with no reading path, since prod is wiped first (#408).
 //
-// aad binds the wrap to its address, per the AAD table in docs/DESIGN.md,
-// exactly as it does for Wrap. Like Wrap, this gives confidentiality only:
-// anyone can wrap to a public key, so callers MUST authenticate a wrap
-// independently before trusting it (see Wrap's comment).
+// aad binds the wrap to its address, per the AAD table in docs/DESIGN.md
+// (e.g. group id and generation number).
+//
+// HybridWrap gives confidentiality only, no sender authentication.
+// recipientPub is a public value (the server stores and serves it), so anyone
+// can make a HybridWrapped that HybridUnwrap accepts. Under this project's
+// threat model the server is untrusted and can write to the table, so it
+// could substitute a member's wrapped group key with one it made itself, and
+// the recipient would unwrap it. Callers MUST authenticate a wrap
+// independently before trusting it: e.g. the invite handshake in
+// docs/DESIGN.md only wraps to a key the invitee signed in an earlier step.
 func HybridWrap(recipientPub, plaintext, aad []byte) (*HybridWrapped, error) {
 	nonce := make([]byte, NonceSize)
 	if _, err := rand.Read(nonce); err != nil {
@@ -293,9 +301,9 @@ func HybridUnwrap(k *XWingKey, w *HybridWrapped, aad []byte) ([]byte, error) {
 
 // deriveHybridWrapKey turns the X-Wing shared secret into the AES-256-GCM
 // key. X-Wing's combiner already binds the X25519 ciphertext and public key,
-// so unlike deriveWrappingKey nothing else goes into info. This derivation
-// must never change once real data exists under it (the permanent-lockout
-// warning on deriveWrappingKey applies here too).
+// so nothing else goes into info. This derivation must never change once real
+// data exists under it: a silently changed derivation locks every member out
+// of every group key wrapped under the old one (#20, docs/DESIGN.md).
 func deriveHybridWrapKey(sharedSecret []byte) ([]byte, error) {
 	return hkdf.Key(sha256.New, sharedSecret, nil, hybridWrapInfo, KeySize)
 }

@@ -684,15 +684,15 @@ func (h *Handler) listGrants(w http.ResponseWriter, r *http.Request) {
 // invitee signed at acceptance: a verifier checks them against the keys the
 // server serves for that user, and rebuilds the payload from these fields.
 type admissionEntry struct {
-	InviteeUserID           string `json:"inviteeUserId"`
-	InviterUserID           string `json:"inviterUserId"`
-	InviteID                string `json:"inviteId"`
-	InviteeEd25519PublicKey string `json:"inviteeEd25519PublicKey"`
-	InviteeX25519PublicKey  string `json:"inviteeX25519PublicKey"`
-	InviterGrantRef         string `json:"inviterGrantRef"`
-	Day                     string `json:"day"`
-	Generation              int64  `json:"generation"`
-	Signature               string `json:"signature"`
+	InviteeUserID            string `json:"inviteeUserId"`
+	InviterUserID            string `json:"inviterUserId"`
+	InviteID                 string `json:"inviteId"`
+	InviteeEd25519PublicKey  string `json:"inviteeEd25519PublicKey"`
+	InviteeWrappingPublicKey string `json:"inviteeWrappingPublicKey"`
+	InviterGrantRef          string `json:"inviterGrantRef"`
+	Day                      string `json:"day"`
+	Generation               int64  `json:"generation"`
+	Signature                string `json:"signature"`
 }
 
 type listAdmissionsResponse struct {
@@ -750,15 +750,15 @@ func (h *Handler) listAdmissions(w http.ResponseWriter, r *http.Request) {
 	entries := make([]admissionEntry, 0, len(rows))
 	for _, a := range rows {
 		entries = append(entries, admissionEntry{
-			InviteeUserID:           a.InviteeUserID,
-			InviterUserID:           a.InviterUserID,
-			InviteID:                a.InviteID,
-			InviteeEd25519PublicKey: enc(a.InviteeEd25519PublicKey),
-			InviteeX25519PublicKey:  enc(a.InviteeX25519PublicKey),
-			InviterGrantRef:         a.InviterGrantRef,
-			Day:                     a.Day,
-			Generation:              a.Generation,
-			Signature:               enc(a.Signature),
+			InviteeUserID:            a.InviteeUserID,
+			InviterUserID:            a.InviterUserID,
+			InviteID:                 a.InviteID,
+			InviteeEd25519PublicKey:  enc(a.InviteeEd25519PublicKey),
+			InviteeWrappingPublicKey: enc(a.InviteeWrappingPublicKey),
+			InviterGrantRef:          a.InviterGrantRef,
+			Day:                      a.Day,
+			Generation:               a.Generation,
+			Signature:                enc(a.Signature),
 		})
 	}
 	WriteJSON(w, http.StatusOK, listAdmissionsResponse{Admissions: entries, NextCursor: next})

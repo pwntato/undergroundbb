@@ -38,30 +38,34 @@ is refused) — see `internal/crypto/keybundle.go` (mirrored in `web/src/lib/cry
 the `key_bundle` test vector; the public keys are excluded since they already travel and are stored
 in plaintext elsewhere.
 
-**Interim halves (#402, #406 until #403, #407).** The account holds the full keys, and the server
+**Interim half (#402, #406 until #407).** The account holds the full keys, and the server
 refuses any identity key that does not parse as one (`ParseCompositePublicKey`,
 `ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Login
 and key rotation sign with the full composite key; pins, verifications and fingerprints name or hash
-the full keys. Every other signature, pins and verifications included, is still made and checked
-with the composite key's **Ed25519 half** (`VerifyRecord`, `verifyRecord`), and
-group keys are still wrapped to the X-Wing key's **X25519 half** (`wrapToIdentity`, only after the
-whole served key passes the X-Wing check). Each half comes from the same seed as the full key, so
-#403 and #407 switch those call sites without a new key. There is no migration: prod is wiped before
-this goes live (#408).
+the full keys; every group-key wrap is a hybrid X-Wing wrap to the full key (#403). Every other
+signature, pins and verifications included, is still made and checked with the composite key's
+**Ed25519 half** (`VerifyRecord`, `verifyRecord`). The half comes from the same seed as the full
+key, so #407 switches those call sites without a new key. There is no migration: prod is wiped
+before this goes live (#408).
 
-**Post-quantum wrapping (#401, being built).** X25519 alone falls to a large quantum computer, and a
-wrap copied today could be opened then. So group keys move to **X-Wing**
+**Post-quantum wrapping (#401, #403).** X25519 alone falls to a large quantum computer, and a
+wrap copied today could be opened then. So group keys are wrapped with **X-Wing**
 (draft-connolly-cfrg-xwing-kem): ML-KEM-768 and X25519 side by side, their shared secrets combined
 with SHA3-256, so a wrap stays confidential as long as either half holds. The wrap around it is the
-same shape as today's: HKDF-SHA256 from the X-Wing shared secret under the info label
-`underground-bb:xwing-wrap:v1` (never the X25519 label), then AES-256-GCM with a fresh random IV and
-the same AAD rules. An X-Wing private key is a 32-byte seed that expands to both halves; the public
-key is 1216 bytes and each wrap carries a 1120-byte KEM ciphertext. The web client uses
+same shape as the X25519-only wrap it replaced: HKDF-SHA256 from the X-Wing shared secret under the
+info label `underground-bb:xwing-wrap:v1` (never the old `underground-bb:x25519-wrap:v1`), then
+AES-256-GCM with a fresh random IV and the same AAD rules. An X-Wing private key is a 32-byte
+seed that expands to both halves; the public key is 1216 bytes and each wrap carries a 1120-byte
+KEM ciphertext. The web client uses
 `@noble/post-quantum`'s `ml_kem768_x25519` directly; `internal/crypto/xwing.go` is the Go side of the
 same bytes, checked against noble through the `xwing_wrap` vectors, and its key expansion against Go's own
-`crypto/hpke` X-Wing. #402 gives accounts the key (above), #403 switches
-every wrap to it, and prod is wiped before it goes live (#408), so there is no X25519-only data to
-keep reading.
+`crypto/hpke` X-Wing. #402 gives accounts the key (above), #403 switched
+every wrap to it and removed the X25519-only wrap from both sides, and prod is wiped before it goes
+live (#408), so there is no X25519-only data to keep reading and no code that could. A stored or
+sent wrap is `{kemCiphertext, nonce, ciphertext}` (`models.WrappedKey`); the server refuses any
+`kemCiphertext` that is not exactly 1120 bytes, so an X25519-only wrap (a 32-byte ephemeral key in
+that slot) is refused at the API. The client refuses to wrap to any served key that fails the
+X-Wing check, so an untrusted server cannot downgrade a member to a classical-only key.
 
 **Post-quantum signatures (#405, being built).** A large quantum computer could compute an Ed25519
 private key from its public key and then sign as anyone. So signatures move to a **composite**: the
@@ -88,7 +92,7 @@ moves every other signed record onto it.
 
 Groups have a symmetric **group key** (AES-256-GCM) that encrypts every post, comment, and reaction,
 and — for private groups — the group's name and description. Each member holds a copy of the group
-key wrapped to their X25519 public key.
+key wrapped to their X-Wing public key.
 
 **Every GCM encryption uses a fresh random 96-bit IV from a CSPRNG, stored alongside the ciphertext.
 Never a counter, and never derived from the item's identity.** This is not a stylistic preference:
@@ -108,7 +112,7 @@ Three things in this design walk into that, and the appealing implementation is 
   counter 1 for two different posts under one key, and this architecture has no coordination that
   could prevent it. Random IVs are effectively the only safe choice, with the birthday bound
   (~2³² messages per key) noted so nobody later "optimizes" this into a counter.
-- **Every key wrap is a GCM encryption too** — group keys to X25519, private keys under the
+- **Every key wrap is a GCM encryption too** — group keys to X-Wing, private keys under the
   Argon2id key, the recovery copy, and the `GENKEY#` chain links. The chain links are the worst
   case, being written once and read forever by everyone in the group.
 
@@ -133,8 +137,8 @@ relocated ciphertext fail loudly:
 | Generation key | group id + generation number |
 | Wrapped private keys | user uuid + which copy (`PROFILE` or `RECOVERY`) — `CredentialWrapAAD` in `internal/crypto/credential.go`. The user uuid is client-generated at registration (not server-assigned) specifically so it exists before the client wraps under it; `POST /api/auth/register` validates the client-supplied id's shape and the schema's `attribute_not_exists(PK)` condition on the `PROFILE` write guards against a collision. That guard only holds while `PROFILE` exists for every uuid ever used, though — user uuids are never reused, so account deletion (`DELETE /api/account`, below) tombstones `PROFILE` rather than deleting it, or a re-registration on a stale uuid could inherit another user's still-live memberships, invites, and other items keyed on it. |
 | Group name/description | group id + which field (name vs. description) + generation number — `GroupNameAAD` in `internal/crypto/group.go`. The field distinguishes the two ciphertexts sharing the same group id and generation, since without it an attacker with write access could swap a group's name and description with both tags still verifying. |
-| Rotation handoff wrap | user uuid + group id + generation number + the new X25519 public key it is wrapped to — `HandoffWrapAAD`. Like `MemberWrapAAD` it is row-specific: the plaintext is a group key, so without the group id an operator could swap two of the user's `HANDOFF#` rows and the self re-key would write group A's key into group B's `GENKEY#` chain, readable by every member of B. The new public key keeps a row written for one rotation from opening under another. |
-| Member's wrapped group key | group id + member uuid + generation number — `MemberWrapAAD` in `internal/crypto/group.go`. Unlike the generation key row above, this wrap is **member-specific** (each member holds their own ECIES-wrapped copy on their own `MEMBER#` item, per docs/DESIGN.md's key-generations discussion), so the member uuid has to be part of the binding: without it, an attacker with write access could swap two members' wrapped entries at the same generation and both tags would still verify, silently handing each member the other's copy — harmless only when the two copies happen to unwrap to the same plaintext, which is true within one generation but not the property this table is trying to guarantee. |
+| Rotation handoff wrap | user uuid + group id + generation number + the new X-Wing public key it is wrapped to — `HandoffWrapAAD`. Like `MemberWrapAAD` it is row-specific: the plaintext is a group key, so without the group id an operator could swap two of the user's `HANDOFF#` rows and the self re-key would write group A's key into group B's `GENKEY#` chain, readable by every member of B. The new public key keeps a row written for one rotation from opening under another. |
+| Member's wrapped group key | group id + member uuid + generation number — `MemberWrapAAD` in `internal/crypto/group.go`. Unlike the generation key row above, this wrap is **member-specific** (each member holds their own hybrid-wrapped copy on their own `MEMBER#` item, per docs/DESIGN.md's key-generations discussion), so the member uuid has to be part of the binding: without it, an attacker with write access could swap two members' wrapped entries at the same generation and both tags would still verify, silently handing each member the other's copy — harmless only when the two copies happen to unwrap to the same plaintext, which is true within one generation but not the property this table is trying to guarantee. |
 
 **Posts and comments are signed over their address as well as their content**, for the same reason
 and as the second half of the same binding. The signed payload is the **author uuid, group id, the
@@ -760,7 +764,7 @@ or any other user's rows; everything else follows from state, below.
 
 #### Dormant memberships, and why a re-wrap is not enough
 
-Every group key the user holds was wrapped to the old X25519 key. The user can unwrap them (that is
+Every group key the user holds was wrapped to the old X-Wing key. The user can unwrap them (that is
 what live proof means), but **they do not**, and the reason is the point of the mode: if the keys
 are exposed, whoever holds the old private key holds the same wrapped copies and can unwrap the same
 generation. Wrapping the current key to the new public key would hand the user a copy and leave the
@@ -869,10 +873,10 @@ their pins, so it is not silent. Members and ambassadors of a `Rotating` group h
 **The self re-key must survive a closed tab, so it does not depend on the old private key.** After
 `rotate-keys` commits, `PROFILE` and `RECOVERY` hold only the new keys, and a re-key start needs the
 current group key, which the client could otherwise only get by unwrapping its `MEMBER#` entry with
-the old X25519 key, which now exists only in that tab. So before `rotate-keys` the client, holding
+the old X-Wing key, which now exists only in that tab. So before `rotate-keys` the client, holding
 the old keys, writes one **handoff row** per group where it is an admin: `HANDOFF#<groupId>` in the
-caller's own partition, holding that group's current key and generation wrapped (ECIES, with `HandoffWrapAAD`) to the
-**new** X25519 public key, plus that public key. These are written with ordinary writes
+caller's own partition, holding that group's current key and generation wrapped (hybrid X-Wing, with `HandoffWrapAAD`) to the
+**new** X-Wing public key, plus that public key. These are written with ordinary writes
 (`PUT /api/account/rotation-handoff/{groupId}`, authenticated by the old session), not in the
 `rotate-keys` transaction, so the number of admin groups is not capped by the 100-item transaction
 limit. Every group counts, public ones included (a public group is always `Open`, and every member
@@ -1138,7 +1142,7 @@ bad options: reject unverifiable posts and the user's history vanishes; show the
 and the property is gone altogether.
 
 Retention is why this is affordable: the history holds public keys only, it grows by one entry per
-rotation, and rotations are rare by construction. The X25519 half needs no equivalent, because
+rotation, and rotations are rare by construction. The wrapping key needs no equivalent, because
 nothing is ever verified against an old wrapping key.
 
 **A leaked superseded key must not be able to write.** The day in a signed item is chosen by its
@@ -1258,7 +1262,7 @@ including in another session on the same device.
 
 - **Group `META` anchors** record the creator's signing key at creation and are verified against the
   creator's history, so they keep verifying.
-- **Admissions** follow the `KEYCHANGE#` chain for the X25519 key (the admission check, below under
+- **Admissions** follow the `KEYCHANGE#` chain for the X-Wing key (the admission check, below under
   "Roles and the chain of trust"); the Ed25519 rule already accepts superseded keys.
 - **Pending invites** the user created stop working, because `k` comes from the old signing key
   (see the invite section). The flow revokes them first.
@@ -1352,7 +1356,7 @@ that has seen anything newer. It does not close replay of a whole old state (pin
 that has nothing newer to compare with; only the pin-set manifest above would, so rotation does not make deletion or
 replay worse than they were, and does not fix them.
 
-**What a pin covers, and what counts as a match.** A pin signs the pinned user's current X25519 wrapping key and
+**What a pin covers, and what counts as a match.** A pin signs the pinned user's current X-Wing wrapping key and
 their Ed25519 signing keys as a *set* (current plus every superseded key, order not significant), together with
 both uuids and the pinner's own signing key. A served key set matches only if it is **exactly equal** to the pinned
 one. A set that merely *adds* a key is a mismatch, not an "extension": a server inventing a superseded key for
@@ -1492,19 +1496,19 @@ invitee's:
    server, so `k` reaches exactly the party who was actually handed the link, and the server never
    sees it.
 2. **Invitee accepts.** Verifies the inviter's signature, then signs
-   `{invite_id, ed25519_pub, x25519_pub}` with their own key, and additionally computes
+   `{invite_id, ed25519_pub, wrapping_pub}` with their own key, and additionally computes
    `invite_mac = HMAC-SHA256(k, that same signed payload)` using the `k` carried in the link's
    fragment. `invite_mac` is submitted alongside the signature and stored (opaquely — the server
    cannot derive `k` and never checks it) so step 3 can read it back.
 3. **Inviter completes.** Their client re-derives `k` from its own long-term seed and `invite_id`,
    verifies `invite_mac` against the acceptance payload, and — only if that verifies — wraps the
-   group key to the X25519 key **that was signed in step 2** — never to a key the server offers
+   group key to the X-Wing key **that was signed in step 2** — never to a key the server offers
    unilaterally.
 
 **Why step 2's signature alone is not enough, and what `invite_mac` actually closes.** Signing
-`{invite_id, ed25519_pub, x25519_pub}` proves those two public keys are mutually consistent — that
+`{invite_id, ed25519_pub, wrapping_pub}` proves those two public keys are mutually consistent — that
 whoever signed this payload controls the matching Ed25519 private key — but every value step 3
-checks it against (`ed25519_pub`, `x25519_pub`, and the signature itself) arrives in the **same**
+checks it against (`ed25519_pub`, `wrapping_pub`, and the signature itself) arrives in the **same**
 server response, which the server fully controls. A malicious or compromised server can mint its
 own fresh keypair, sign this payload itself, and serve that as if a real invitee had accepted; the
 signature verifies perfectly, because the forger did sign their own keys, and step 3 would wrap the
@@ -1547,7 +1551,7 @@ Step 3 also leaves the one durable, signed statement that this inviter admitted 
 **admission record** at `GROUP#<gid>` / `ADMISSION#<invitee uuid>`, written in the same transaction as
 the membership (the invite rows are deleted by it, and a plain member has no grant, so nothing else
 signed would say who is a member). The inviter signs `AdmissionPayload` (group, inviter, invitee,
-the invitee's Ed25519 and X25519 keys as signed at step 2, invite id, the inviter's own current grant
+the invitee's signing and X-Wing keys as signed at step 2, invite id, the inviter's own current grant
 address, UTC day) under `underground-bb:admission:v1`, in the worker, only after the invite MAC has
 bound those keys to the real invitee. The server requires it (400 `admission_required` without; a
 browser on an older bundle reloads), checks the grant address is the inviter's current one (409
@@ -1562,7 +1566,7 @@ absent.** The `<iid>` is a bearer token — `GET /api/invites/:id` is unauthenti
 anyone holding the link can present it — and there is exactly one `INVITE#<iid>` / `META` row for
 the acceptance to land in. Without the condition, last writer wins: a second person who obtained the
 link (a forwarded message, a screenshot) accepts after the intended invitee, the row now names them,
-and the inviter's step 3 wraps the group key to **their** signed X25519 key. The signature verifies
+and the inviter's step 3 wraps the group key to **their** signed X-Wing key. The signature verifies
 correctly, because they did sign their own keys — the handshake's guarantee is intact and
 irrelevant, since nobody substituted anything. **The ceremony authenticates *a* key-holder without
 binding *which* one**, and possession of the link is the entire authorization. The wrong person ends
@@ -1608,8 +1612,8 @@ path — notifications carry no content a client can act on, and step 3 must wor
 never opens the notification.
 
 **Resolved — `ephemeral_pubkey` is dropped.** It was signed into the step 1 payload in an earlier
-draft of this design and never used in steps 2 or 3, which wrap using the inviter's own long-term
-X25519 key. Forward secrecy for the group-key wrap is not a property this design states or promises
+draft of this design and never used in steps 2 or 3, which wrap using the invitee's long-term
+X-Wing key. Forward secrecy for the group-key wrap is not a property this design states or promises
 elsewhere — introducing it here would mean specifying where a browser persists an ephemeral private
 key across a session boundary (invite creation to completion, on a future login), which is a real
 storage problem with no other need driving it. Rather than carry a signed field with no defined
@@ -1692,7 +1696,7 @@ to be admitted *as* a real requester, who then never receives a key.
 
 `POST /api/groups/{id}/join-requests` writes one `REQ#<requester uuid>` row in the group's partition
 (`GROUP#<gid>`), so there is **one slot per user per group**. The requester signs
-`JoinRequestPayload(request_id, group_id, requester_uuid, ed25519_pub, x25519_pub)` under
+`JoinRequestPayload(request_id, group_id, requester_uuid, ed25519_pub, wrapping_pub)` under
 `underground-bb:join-request:v1` with a fresh request id and their *current* keys; the keys are read from
 their profile, never from the request. The uuid is signed because it is the only identity claim a join
 request carries (an invite gets that binding from the link it was sent to): without it a request signed by
@@ -1782,7 +1786,7 @@ cryptography, and the second implementation is where the bug lives. There is one
 
 **How a DM is made and opened (#73).** The sender creates it through `POST /api/groups`, the same
 route as any group, with a `dm` object (`recipientUserId`, a fresh `requestId`, the group key wrapped to the
-recipient's X25519 key, and the sender's signed admission of the recipient). A DM is private, `Open` and
+recipient's X-Wing key, and the sender's signed admission of the recipient). A DM is private, `Open` and
 nameless; the server refuses a name, a description, `rotating` or `public`. One transaction writes the group,
 the sender's membership and root grant, and four DM-only rows:
 
@@ -2195,7 +2199,7 @@ resuming a rotation should re-wrap the **other admins first**: only an admin alr
 generation can resume, and only the initiator is until someone else is re-wrapped.
 
 **The client job fails closed on pins.** Re-wrapping hands a member the new group key, so a
-server-substituted X25519 key for that member would hand the server the key and defeat the rotation.
+server-substituted X-Wing key for that member would hand the server the key and defeat the rotation.
 Before wrapping to anyone the job checks their served keys against the caller's signed pin: a match
 is wrapped to; a first sighting is pinned (trust on first use, as the roster does) and wrapped to; a
 mismatch or bad signature is skipped, reported, never wrapped to and never re-pinned over, and the
@@ -2329,7 +2333,7 @@ first sighting counts as trusted, as in the roster: the anchor pin is per-browse
 browser that has never seen this group the server can serve an invented creator, a chain that creator
 signed, and matching admissions, and the check passes. Failing closed on first sight would not help,
 because opening the members screen first takes the same pin. (5) **Key rotation (#62).** The
-invitee's Ed25519 key is matched against current and superseded keys, but the X25519 key must equal the
+invitee's Ed25519 key is matched against current and superseded keys, but the X-Wing key must equal the
 current served wrapping key, so a member who rotates would be unadmitted in every group until
 re-invited. With rotation the check **follows the `KEYCHANGE#` chain**: an admission naming keys
 that a verified chain of rotations carries to the served ones is accepted. The chain proves the
@@ -2793,7 +2797,7 @@ be answered, because answering "does this item expire" without answering "at wha
 saying so leak" is only half the decision.
 
 **The user item is mixed, not wholly encrypted.** `USER#<uuid>` / `PROFILE` necessarily holds
-plaintext the system reads: the username, the Ed25519 and X25519 **public** keys other members need
+plaintext the system reads: the username, the signing and X-Wing **public** keys other members need
 — including **superseded Ed25519 public keys with the intervals they were current for**, without
 which no signature written before a rotation could ever be verified — the Argon2id salt, **the
 Argon2id parameters that salt was used with**, and the wrapped private keys. It also holds an **encrypted preferences blob** —
@@ -2834,7 +2838,7 @@ control and is stated rather than assumed.
 
 That derivation does have one case it does not survive, and it is worth naming rather than leaving
 to be discovered: a **keypair change resets preferences**. A pinned key change is an approval
-event, and the new X25519 key is a new HKDF input, so the old blob will not open. This is acceptable
+event, and the new X-Wing seed is a new HKDF input, so the old blob will not open. This is acceptable
 only because of what the blob holds — a theme and a font, both re-choosable in a few seconds — and
 it would not be acceptable for anything the user could not trivially reconstruct. Nothing else in
 the design should be keyed this way.
@@ -2958,7 +2962,7 @@ owner sees, never what anyone else sees.
 
 **Membership items do double duty**, holding both the wrapped group key and the role, so the check
 that gates every group operation is a single `GetItem`. The key it holds is **one** key: the member's
-copy of the group's *current* generation, wrapped to their X25519 key, and the item records which
+copy of the group's *current* generation, wrapped to their X-Wing key, and the item records which
 generation number that is. It is the member's **entry point** into the chain, not the chain itself.
 Rotation replaces it; it never accumulates.
 
@@ -3813,9 +3817,9 @@ refactor could silently change:
   implementation that quietly stops binding ciphertext to its address.
 - **Signing** — `(private key, canonical payload) → signature` for a post and for a comment, since
   their payloads differ in whether the signing day is redundant or load-bearing.
-- **Key wrapping** — `(X25519 keypair, group key) → wrapped`, and a `GENKEY#` chain link unwrapping
+- **Key wrapping** — `(X-Wing seed, encapsulation randomness, group key) → wrapped` (`xwing_wrap`), and a `GENKEY#` chain link unwrapping
   to the generation below it.
-- **Fingerprints** — `(Ed25519 pub, X25519 pub) → displayed string`, since the display encoding is
+- **Fingerprints** — `(composite signing pub, X-Wing pub) → displayed string`, since the display encoding is
   what determines whether a human compares the whole value.
 
 Writing these is what turns the parameters above from prose into numbers, and a vector that cannot

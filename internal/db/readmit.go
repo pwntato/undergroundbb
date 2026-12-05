@@ -17,11 +17,11 @@ import (
 type ReadmitMemberInput struct {
 	GroupID       string
 	SubjectUserID string
-	// SubjectEd25519, SubjectX25519 are the member's keys as the caller signed
+	// SubjectEd25519, SubjectWrappingPublicKey are the member's keys as the caller signed
 	// them (the handler read them from the member's PROFILE).
-	SubjectEd25519 []byte
-	SubjectX25519  []byte
-	CallerUserID   string
+	SubjectEd25519           []byte
+	SubjectWrappingPublicKey []byte
+	CallerUserID             string
 	// CallerGeneration is the caller's own entry-point generation, which the
 	// admission signs; CallerGrantRef is their current grant.
 	CallerGeneration int64
@@ -63,15 +63,15 @@ func (c *Client) ReadmitMember(ctx context.Context, in ReadmitMemberInput) error
 			SK:   "ADMISSION#" + in.SubjectUserID,
 			Type: "Admission",
 		},
-		InviteeUserID:           in.SubjectUserID,
-		InviterUserID:           in.CallerUserID,
-		InviteID:                in.InviteID,
-		InviteeEd25519PublicKey: in.SubjectEd25519,
-		InviteeX25519PublicKey:  in.SubjectX25519,
-		InviterGrantRef:         in.CallerGrantRef,
-		Day:                     in.Day,
-		Generation:              in.CallerGeneration,
-		Signature:               in.Signature,
+		InviteeUserID:            in.SubjectUserID,
+		InviterUserID:            in.CallerUserID,
+		InviteID:                 in.InviteID,
+		InviteeEd25519PublicKey:  in.SubjectEd25519,
+		InviteeWrappingPublicKey: in.SubjectWrappingPublicKey,
+		InviterGrantRef:          in.CallerGrantRef,
+		Day:                      in.Day,
+		Generation:               in.CallerGeneration,
+		Signature:                in.Signature,
 	})
 	if err != nil {
 		return err

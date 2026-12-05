@@ -6,7 +6,7 @@
 //
 // A record admits a member if ALL of these hold:
 //   - it is the invitee's own: its keys are the ones the server now serves for
-//     them (the Ed25519 key among their served signing keys, the X25519 key
+//     them (the Ed25519 key among their served signing keys, the X-Wing key
 //     equal to the served wrapping key, or carried to it by the invitee's
 //     verified KEYCHANGE# chain once they have rotated). A record for other
 //     keys admits nobody at the address the server is offering;
@@ -54,7 +54,7 @@ export interface AdmissionRecord {
   readonly inviterUserId: string
   readonly inviteId: string
   readonly inviteeEd25519PublicKey: string
-  readonly inviteeX25519PublicKey: string
+  readonly inviteeWrappingPublicKey: string
   readonly inviterGrantRef: string
   /** UTC date, YYYY-MM-DD. */
   readonly day: string
@@ -71,7 +71,7 @@ export interface VerifyAdmissionInput {
   readonly record: AdmissionRecord
   /** Every signing key now served for the invitee (current and superseded). */
   readonly inviteeSigningKeys: readonly Uint8Array[]
-  /** The invitee's served X25519 wrapping key, base64. */
+  /** The invitee's served X-Wing wrapping key, base64. */
   readonly inviteeWrappingKey: string
   readonly chain: GrantChainResult
   /** The inviter's key history; missing fails closed. Must be pin-checked. */
@@ -121,7 +121,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
   // The wire names are from before #402/#406: these now carry the invitee's
   // composite signing key and X-Wing wrapping key (#403 renames them).
   const ed = decode(record.inviteeEd25519PublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
-  const x = decode(record.inviteeX25519PublicKey, XWING_PUBLIC_KEY_SIZE)
+  const x = decode(record.inviteeWrappingPublicKey, XWING_PUBLIC_KEY_SIZE)
   const sig = decode(record.signature, 64)
   if (ed === null || x === null || sig === null) return reject('the admission record is malformed')
   const day = dayStart(record.day)

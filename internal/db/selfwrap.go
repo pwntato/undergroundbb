@@ -11,7 +11,7 @@ import (
 	"github.com/pwntato/undergroundbb/internal/models"
 )
 
-// SelfWrapInput is a member's wrap of the key they hold to their own new X25519
+// SelfWrapInput is a member's wrap of the key they hold to their own new X-Wing
 // key, in a group with no rotation (Open or public).
 type SelfWrapInput struct {
 	GroupID      string
@@ -25,7 +25,7 @@ type SelfWrapInput struct {
 	// the entry's WrapEpoch and is checked against PROFILE in the same
 	// transaction.
 	CallerKeyEpoch uint64
-	// CallerWrappingKey is the caller's current X25519 public key: the handoff
+	// CallerWrappingKey is the caller's current X-Wing public key: the handoff
 	// row must name it.
 	CallerWrappingKey []byte
 	// WrapRecord is the caller's signed record of this wrap, or nil from a

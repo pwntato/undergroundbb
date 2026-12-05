@@ -154,17 +154,17 @@ func (h *Handler) readmitMember(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.db.ReadmitMember(r.Context(), db.ReadmitMemberInput{
-		GroupID:              groupID,
-		SubjectUserID:        subjectID,
-		SubjectEd25519:       member.SigningPublicKey,
-		SubjectX25519:        member.WrappingPublicKey,
-		CallerUserID:         userID,
-		CallerGeneration:     caller.Generation,
-		CallerGrantRef:       currentRef,
-		CallerHasStoredGrant: hasStored,
-		InviteID:             req.InviteID,
-		Day:                  req.Day,
-		Signature:            sig,
+		GroupID:                  groupID,
+		SubjectUserID:            subjectID,
+		SubjectEd25519:           member.SigningPublicKey,
+		SubjectWrappingPublicKey: member.WrappingPublicKey,
+		CallerUserID:             userID,
+		CallerGeneration:         caller.Generation,
+		CallerGrantRef:           currentRef,
+		CallerHasStoredGrant:     hasStored,
+		InviteID:                 req.InviteID,
+		Day:                      req.Day,
+		Signature:                sig,
 	})
 	switch {
 	case err == nil:

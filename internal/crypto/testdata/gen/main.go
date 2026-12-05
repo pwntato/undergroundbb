@@ -94,18 +94,6 @@ type signedPayloadVector struct {
 	SignatureHex  string `json:"signature_hex"`
 }
 
-type wrapVector struct {
-	Name              string `json:"name"`
-	RecipientPrivHex  string `json:"recipient_private_key_hex"`
-	RecipientPubHex   string `json:"recipient_public_key_hex"`
-	EphemeralPrivHex  string `json:"ephemeral_private_key_hex"`
-	EphemeralPubHex   string `json:"ephemeral_public_key_hex"`
-	PlaintextHex      string `json:"plaintext_hex"`
-	AADHex            string `json:"aad_hex"`
-	WrappedNonceHex   string `json:"wrapped_nonce_hex"`
-	WrappedCiphertext string `json:"wrapped_ciphertext_hex"`
-}
-
 type genkeyChainVector struct {
 	Name            string `json:"name"`
 	GroupID         string `json:"group_id"`
@@ -126,7 +114,7 @@ type fingerprintVector struct {
 }
 
 // credentialWrapVector proves CredentialWrapAAD's encoding byte-for-byte,
-// the same way wrapVector proves the GENKEY AAD -- see credential.go's own
+// the same way genkeyChainVector proves the GENKEY AAD -- see credential.go's own
 // doc comment for why this one specifically needed pinning down rather than
 // being left to whatever each implementation happened to guess.
 type credentialWrapVector struct {
@@ -519,7 +507,6 @@ type vectorFile struct {
 	AEADNegative         []aeadNegativeVector         `json:"aead_negative"`
 	Signing              []signingVector              `json:"signing"`
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
-	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
 	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
@@ -674,31 +661,6 @@ func main() {
 			CiphertextHex: hex.EncodeToString(ciphertext),
 			PayloadHex:    hex.EncodeToString(commentPayload),
 			SignatureHex:  hex.EncodeToString(commentSig),
-		})
-	}
-
-	// --- Wrapping ---
-	{
-		recipientPriv := fixedX25519Key("wrap-recipient-1")
-		ephemeralPriv := fixedX25519Key("wrap-ephemeral-1")
-		plaintext := fixedSeed("wrap-plaintext-1")[:crypto.KeySize]
-		aad := []byte("GROUP#g1:GENKEY#000004")
-		nonce := fixedSeed("wrap-nonce-1")[:crypto.NonceSize]
-
-		wrapped, err := crypto.WrapWithEphemeralAndNonce(recipientPriv.PublicKey(), ephemeralPriv, nonce, plaintext, aad)
-		if err != nil {
-			panic(err)
-		}
-		out.Wrapping = append(out.Wrapping, wrapVector{
-			Name:              "basic",
-			RecipientPrivHex:  hex.EncodeToString(recipientPriv.Bytes()),
-			RecipientPubHex:   hex.EncodeToString(recipientPriv.PublicKey().Bytes()),
-			EphemeralPrivHex:  hex.EncodeToString(ephemeralPriv.Bytes()),
-			EphemeralPubHex:   hex.EncodeToString(ephemeralPriv.PublicKey().Bytes()),
-			PlaintextHex:      hex.EncodeToString(plaintext),
-			AADHex:            hex.EncodeToString(aad),
-			WrappedNonceHex:   hex.EncodeToString(wrapped.Nonce),
-			WrappedCiphertext: hex.EncodeToString(wrapped.Ciphertext),
 		})
 	}
 

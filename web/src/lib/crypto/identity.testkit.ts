@@ -10,9 +10,8 @@ import {
 } from './composite.js'
 import { liveKeysFromBundle, type LiveKeys } from './credential-material.js'
 import type { SigningKey } from './ed25519.js'
-import { memberUnwrapKey, recordSigningKey } from './halves.js'
-import type { WrappingKey } from './x25519.js'
-import { generateXWingKey, xwingKeyFromSeed } from './xwing.js'
+import { recordSigningKey } from './halves.js'
+import { generateXWingKey, xwingKeyFromSeed, type XWingKey } from './xwing.js'
 
 /**
  * A user's signing key as the app holds it (halves.ts, recordSigningKey):
@@ -29,9 +28,9 @@ export function testSigningKey(): TestSigningKey {
   return { ...recordSigningKey(composite), composite }
 }
 
-/** A user's wrapping key as the app holds it (halves.ts, memberUnwrapKey). */
-export function testWrappingKey(): WrappingKey {
-  return memberUnwrapKey(generateXWingKey())
+/** A user's wrapping key as the app holds it: an X-Wing key (#403). */
+export function testWrappingKey(): XWingKey {
+  return generateXWingKey()
 }
 
 const fixedWrapping = new Map<number, Uint8Array>()

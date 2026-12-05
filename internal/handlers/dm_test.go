@@ -49,7 +49,7 @@ func dmRequestFor(t *testing.T, sender, recipient registeredUser) createGroupReq
 	body := &dmRequestBody{
 		RecipientUserID: recipient.userID,
 		RequestID:       newRequestID(t),
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 	}
 	body.Admission.Day = time.Now().UTC().Format("2006-01-02")
 	payload := crypto.AdmissionPayload(req.GroupID, sender.userID, recipient.userID, recipient.signPub, recipient.wrapPub,
@@ -152,7 +152,7 @@ func TestCreateDMWritesTheSendersSideOnly(t *testing.T) {
 		t.Fatalf("slot = %v, %v", slot, err)
 	}
 	if slot.SenderUserID != f.sender.userID || slot.RequestID != req.DM.RequestID ||
-		string(slot.RecipientEd25519) != string(f.recipient.signPub) || string(slot.RecipientX25519) != string(f.recipient.wrapPub) {
+		string(slot.RecipientEd25519) != string(f.recipient.signPub) || string(slot.RecipientWrappingPublicKey) != string(f.recipient.wrapPub) {
 		t.Errorf("slot = %+v", slot)
 	}
 	if slot.GSI1PK != "USER#"+f.recipient.userID || slot.GSI1SK != "DMREQ#"+req.GroupID {
@@ -322,7 +322,7 @@ func TestAcceptDM(t *testing.T) {
 	if m.Role != models.RoleMember || m.Generation != 0 || m.WrappedGroupKey.Ciphertext == nil || m.GSI1PK != "USER#"+f.recipient.userID || m.GSI1SK != "GROUP#"+req.GroupID {
 		t.Errorf("membership = %+v", m)
 	}
-	if string(m.WrappedGroupKey.EphemeralPub) != mustB64(t, req.DM.WrappedGroupKey.EphemeralPub) {
+	if string(m.WrappedGroupKey.KEMCiphertext) != mustB64(t, req.DM.WrappedGroupKey.KEMCiphertext) {
 		t.Error("the stored wrap is not the one the sender made")
 	}
 	if !rawItemExists(t, "GROUP#"+req.GroupID, "ADMISSION#"+f.recipient.userID) {

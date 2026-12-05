@@ -61,7 +61,7 @@ function entryFor(p: Person, over: Partial<JoinRequestEntry> = {}): JoinRequestE
     userId,
     requestId,
     ed25519PublicKey: p.edB64,
-    x25519PublicKey: p.xB64,
+    wrappingPublicKey: p.xB64,
     signature: bytesToBase64(sig),
     day: DAY,
     ...over,
@@ -105,10 +105,10 @@ const DETAIL = {
   role: 'admin',
   generation: 3,
   myGrantSortKey: GRANT_REF,
-  wrappedGroupKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+  wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 } as unknown as GroupDetail
 
-const WRAPPED = { ephemeralPub: 'we', nonce: 'wn', ciphertext: 'wc' }
+const WRAPPED = { kemCiphertext: 'we', nonce: 'wn', ciphertext: 'wc' }
 
 function approvalDeps(
   p: Person,
@@ -329,7 +329,7 @@ describe('prepareJoinApproval', () => {
   it('refuses a request whose key fields were swapped after signing', async () => {
     const p = person()
     const other = person()
-    const entry = { ...entryFor(p), x25519PublicKey: other.xB64 }
+    const entry = { ...entryFor(p), wrappingPublicKey: other.xB64 }
     expect(await prepareJoinApproval(approvalDeps(p), GROUP, entry)).toMatchObject({
       ok: false,
       kind: 'badSignature',
@@ -419,7 +419,7 @@ describe('runApproveJoinRequest', () => {
       expect.objectContaining({
         groupId: GROUP,
         ownGeneration: 3,
-        recipients: [{ userId: REQUESTER, x25519PublicKey: p.xB64 }],
+        recipients: [{ userId: REQUESTER, wrappingPublicKey: p.xB64 }],
       }),
     )
     expect(deps.signReadmission).toHaveBeenCalledWith(
@@ -427,7 +427,7 @@ describe('runApproveJoinRequest', () => {
         groupId: GROUP,
         subjectUserId: REQUESTER,
         subjectEd25519PublicKey: p.edB64,
-        subjectX25519PublicKey: p.xB64,
+        subjectWrappingPublicKey: p.xB64,
         inviteId: REQUEST_ID,
         inviterGrantRef: GRANT_REF,
         day: DAY,

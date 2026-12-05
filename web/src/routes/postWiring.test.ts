@@ -20,7 +20,7 @@ import type { EditPostDeps } from './runEditPost'
 
 const SORT_KEY = 'POST#2026-10-29#00112233445566ff'
 const POST = `g#${SORT_KEY.slice(5)}`
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 
 function harness() {
   let controls: PostControlsState = INITIAL_POST_CONTROLS_STATE

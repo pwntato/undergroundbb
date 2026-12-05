@@ -265,7 +265,7 @@ export async function runStartDM(
       ownWrappedGroupKey: signed.groupKeyWrapped,
       ownGeneration: 0,
       // The key just checked: found.served's wrapping key produced the confirmed fingerprint.
-      recipients: [{ userId: recipientUserId, x25519PublicKey: found.served.wrappingPublicKey }],
+      recipients: [{ userId: recipientUserId, wrappingPublicKey: found.served.wrappingPublicKey }],
     })
     wrappedKey = wrapped.wraps.find((w) => w.userId === recipientUserId)?.wrappedKey
   } catch (err) {
@@ -285,7 +285,7 @@ export async function runStartDM(
       groupId: material.groupId,
       subjectUserId: recipientUserId,
       subjectEd25519PublicKey: found.served.signingPublicKey,
-      subjectX25519PublicKey: found.served.wrappingPublicKey,
+      subjectWrappingPublicKey: found.served.wrappingPublicKey,
       inviteId: material.requestId,
       inviterGrantRef: signed.rootGrantSortKey,
       day,
@@ -447,7 +447,7 @@ async function verifyIncoming(deps: AcceptDMDeps, dm: IncomingDM): Promise<Verif
   let signature: Uint8Array
   try {
     ed = base64ToBytes(dm.recipientEd25519PublicKey)
-    x = base64ToBytes(dm.recipientX25519PublicKey)
+    x = base64ToBytes(dm.recipientWrappingPublicKey)
     signature = base64ToBytes(dm.admissionSignature)
   } catch {
     return { ok: false, kind: 'badAdmission' }

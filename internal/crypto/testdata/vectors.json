@@ -110,19 +110,6 @@
       "signature_hex": "5b19e1cebbb543893c0a88dbd134d89d5ac94b7291ef3d90a9058a5fa8ba6ca5bab91c85d61a5540dc33ac0f1b326876bb9e86d7f0514275647b20c845ddad0d"
     }
   ],
-  "wrapping": [
-    {
-      "name": "basic",
-      "recipient_private_key_hex": "ba49d88ed188949d71d5820347cbc9a5ac1e814e86c1b751aeee63dec2406ff1",
-      "recipient_public_key_hex": "c43e7de631c471579bbf321fd8f5ccc2fc559643ae6f86cde37d510800c48523",
-      "ephemeral_private_key_hex": "40c7901776828caefe2e9f3d54f1d97496de484d74b5d78a5bd185afc7d5cb73",
-      "ephemeral_public_key_hex": "c6c52e531ce2fcf30ffff38025dcb37b453d449a6dbd5cdf9ba771e6e5275027",
-      "plaintext_hex": "5486ec5916b03d6467e9105eaa9ca5b3d8750f51dcf849104d48d424926294f5",
-      "aad_hex": "47524f55502367313a47454e4b455923303030303034",
-      "wrapped_nonce_hex": "dbd42db29b655b9ad9c0d066",
-      "wrapped_ciphertext_hex": "a4b05cfa240eb2c5d80cc52593f73499a102c773352f90150805695dc17d4de5ec3580fa88e4551828f4f0e5c641a580"
-    }
-  ],
   "xwing_wrap": [
     {
       "name": "member_wrap",

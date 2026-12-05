@@ -16,7 +16,7 @@
 //   - Re-wrap ONLY members who are behind. A wrong key written over an admin
 //     already at the generation would lock out exactly the admins able to
 //     resume; the server's tolerance for it exists for lost-response retries.
-//   - Every recipient's X25519 key is checked against the caller's signed pins
+//   - Every recipient's X-Wing key is checked against the caller's signed pins
 //     before anything is wrapped to it. A server-substituted key would hand the
 //     server the new group key and defeat the rotation, so this FAILS CLOSED:
 //     a mismatch or an unverifiable key is skipped and reported, never wrapped
@@ -118,9 +118,9 @@ export interface RotationDeps extends Omit<GrantCheckDeps, 'getUsers'> {
   readonly rewrapCrypto: (req: {
     readonly userId: string
     readonly groupId: string
-    readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly ownGeneration: number
-    readonly recipients: readonly { userId: string; x25519PublicKey: string }[]
+    readonly recipients: readonly { userId: string; wrappingPublicKey: string }[]
   }) => Promise<RewrapGroupKeyResult>
   readonly rewrapMembers: (
     groupId: string,
@@ -440,7 +440,7 @@ async function runOnce(
 
     for (let i = 0; i < behind.length; i += MAX_REWRAP_BATCH) {
       const chunk = behind.slice(i, i + MAX_REWRAP_BATCH)
-      const recipients: { userId: string; x25519PublicKey: string }[] = []
+      const recipients: { userId: string; wrappingPublicKey: string }[] = []
       // One batch read for the chunk's keys, before any first-sight pin is
       // written: the same keys the per-recipient reads would have returned.
       let fetchFailure: unknown
@@ -487,7 +487,7 @@ async function runOnce(
           fetchFailure,
         )
         if (verdict.ok) {
-          recipients.push({ userId: m.userId, x25519PublicKey: verdict.wrappingPublicKey })
+          recipients.push({ userId: m.userId, wrappingPublicKey: verdict.wrappingPublicKey })
         } else if (verdict.reason === 'blocked') {
           blocked.add(m.userId)
           if (verdict.changed) changed.add(m.userId)
@@ -819,7 +819,7 @@ export async function isAdmitted(
     chain: ctx.chain.result,
     inviterHistory: ctx.chain.keyHistories.get(record.inviterUserId),
     inviteeHistory:
-      record.inviteeX25519PublicKey === served.wrappingPublicKey
+      record.inviteeWrappingPublicKey === served.wrappingPublicKey
         ? undefined
         : await inviteeHistoryFor(deps, ctx, userId, served),
   }).ok

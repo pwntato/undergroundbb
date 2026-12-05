@@ -30,7 +30,7 @@ export interface EditDeps {
     readonly path: string
     readonly generation: number
     readonly commentGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: NonNullable<SealContext['chain']>
     readonly text: string
     readonly at: string

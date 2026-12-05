@@ -523,7 +523,7 @@ function signReadmission(req: SignReadmissionRequest): void {
     req.groupId,
     req.subjectUserId,
     base64ToBytes(req.subjectEd25519PublicKey),
-    base64ToBytes(req.subjectX25519PublicKey),
+    base64ToBytes(req.subjectWrappingPublicKey),
     req.inviteId,
     req.inviterGrantRef,
     req.day,
@@ -623,12 +623,12 @@ async function completeInvite(req: CompleteInviteRequest): Promise<void> {
     throw new Error('worker: cached keys belong to a different account than requested')
   }
   const ownWrappedGroupKey = {
-    ephemeralPub: base64ToBytes(req.ownWrappedGroupKey.ephemeralPub),
+    kemCiphertext: base64ToBytes(req.ownWrappedGroupKey.kemCiphertext),
     nonce: base64ToBytes(req.ownWrappedGroupKey.nonce),
     ciphertext: base64ToBytes(req.ownWrappedGroupKey.ciphertext),
   }
   const invitedEd25519PublicKey = base64ToBytes(req.invitedEd25519PublicKey)
-  const invitedX25519PublicKey = base64ToBytes(req.invitedX25519PublicKey)
+  const invitedWrappingPublicKey = base64ToBytes(req.invitedWrappingPublicKey)
   const inviteMAC = base64ToBytes(req.inviteMAC)
   const result = await completeInvitePure(
     liveKeys,
@@ -638,7 +638,7 @@ async function completeInvite(req: CompleteInviteRequest): Promise<void> {
     req.ownGeneration,
     req.invitedUserId,
     invitedEd25519PublicKey,
-    invitedX25519PublicKey,
+    invitedWrappingPublicKey,
     inviteMAC,
     req.inviterGrantRef,
     req.day,
@@ -658,9 +658,9 @@ function requireLiveKeysFor(userId: string, action: string): LiveKeys {
   return liveKeys
 }
 
-function wrappedFromWire(w: { ephemeralPub: string; nonce: string; ciphertext: string }) {
+function wrappedFromWire(w: { kemCiphertext: string; nonce: string; ciphertext: string }) {
   return {
-    ephemeralPub: base64ToBytes(w.ephemeralPub),
+    kemCiphertext: base64ToBytes(w.kemCiphertext),
     nonce: base64ToBytes(w.nonce),
     ciphertext: base64ToBytes(w.ciphertext),
   }
@@ -734,7 +734,7 @@ async function rewrapGroupKey(req: RewrapGroupKeyRequest): Promise<void> {
     req.ownGeneration,
     req.recipients.map((r) => ({
       userId: r.userId,
-      x25519PublicKey: base64ToBytes(r.x25519PublicKey),
+      wrappingPublicKey: base64ToBytes(r.wrappingPublicKey),
     })),
   )
   post({ kind: 'rewrapGroupKeyDone', id: req.id, result: { wraps } })

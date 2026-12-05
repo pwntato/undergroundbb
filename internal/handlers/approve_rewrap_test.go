@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pwntato/undergroundbb/internal/config"
+	"github.com/pwntato/undergroundbb/internal/crypto"
 )
 
 func doApprove(t *testing.T, h *Handler, cookie *http.Cookie, gid, uid string, body any) *httptest.ResponseRecorder {
@@ -16,7 +17,7 @@ func doApprove(t *testing.T, h *Handler, cookie *http.Cookie, gid, uid string, b
 func approveBody(gen int64, kep uint64) approveRewrapRequest {
 	return approveRewrapRequest{
 		Generation: gen, KeyEpoch: kep,
-		WrappedKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 	}
 }
 

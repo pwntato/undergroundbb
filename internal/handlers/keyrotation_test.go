@@ -464,7 +464,7 @@ func handoffBody(newWrap []byte, gen int64) handoffRequest {
 	return handoffRequest{
 		Generation:           gen,
 		NewWrappingPublicKey: pinB64(newWrap),
-		WrappedGroupKey:      wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey:      wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 	}
 }
 
@@ -619,7 +619,7 @@ func TestPutHandoffRefusals(t *testing.T) {
 		{"the current key", cookie, gid, handoffBody(user.wrapPub, 0), 400, ""},
 		{"a negative generation", cookie, gid, handoffBody(newWrap, -1), 400, ""},
 		{"a malformed group id", cookie, "not-a-uuid", handoffBody(newWrap, 0), 404, ""},
-		{"a short wrapped key", cookie, gid, handoffRequest{Generation: 0, NewWrappingPublicKey: pinB64(newWrap), WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(10)}}, 400, ""},
+		{"a short wrapped key", cookie, gid, handoffRequest{Generation: 0, NewWrappingPublicKey: pinB64(newWrap), WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(10)}}, 400, ""},
 		{"no session", nil, gid, handoffBody(newWrap, 0), 401, ""},
 	}
 	for _, tc := range cases {
@@ -1212,7 +1212,7 @@ func TestPutHandoffTransactionRefusesAKeyThatMovedUnderIt(t *testing.T) {
 	err := h.db.PutHandoff(t.Context(), db.PutHandoffInput{
 		UserID: user.userID, GroupID: gid, Generation: 0,
 		NewWrappingPublicKey: newWrappingPub(),
-		WrappedGroupKey:      models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
+		WrappedGroupKey:      models.WrappedKey{KEMCiphertext: randBytes(crypto.XWingCiphertextSize), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CurrentWrappingKey:   randBytes(32), // not the account's
 	})
 	if !errors.Is(err, db.ErrHandoffAccountChanged) {
@@ -1233,7 +1233,7 @@ func TestPutHandoffTransactionRefusesAKeyThatMovedUnderIt(t *testing.T) {
 	err = h.db.PutHandoff(t.Context(), db.PutHandoffInput{
 		UserID: user.userID, GroupID: gid, Generation: 0,
 		NewWrappingPublicKey: newWrappingPub(),
-		WrappedGroupKey:      models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
+		WrappedGroupKey:      models.WrappedKey{KEMCiphertext: randBytes(crypto.XWingCiphertextSize), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CurrentWrappingKey:   current.WrappingPublicKey,
 	})
 	if !errors.Is(err, db.ErrHandoffAccountChanged) {

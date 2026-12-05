@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GroupDetail, GroupListEntry } from '@/lib/api/groups'
 import { makeGetOwnMembership } from './ownMembership'
 
-const WRAP = { ephemeralPub: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
+const WRAP = { kemCiphertext: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
 const GRANT = 'GRANT#u#2026-10-22#aaaa'
 
 function entry(over: Partial<GroupListEntry>): GroupListEntry {

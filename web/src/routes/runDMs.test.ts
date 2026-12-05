@@ -101,9 +101,9 @@ const SIGNED = {
   trustAnchorSignature: 'anchor-sig',
   rootGrantSortKey: GRANT_REF,
   rootGrantSignature: 'grant-sig',
-  groupKeyWrapped: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+  groupKeyWrapped: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 }
-const WRAPPED = { ephemeralPub: 'we', nonce: 'wn', ciphertext: 'wc' }
+const WRAPPED = { kemCiphertext: 'we', nonce: 'wn', ciphertext: 'wc' }
 
 // ---------------------------------------------------------------------------------------------
 // The sender
@@ -232,14 +232,14 @@ describe('runStartDM', () => {
       groupId: GROUP,
       ownWrappedGroupKey: SIGNED.groupKeyWrapped,
       ownGeneration: 0,
-      recipients: [{ userId: OTHER, x25519PublicKey: other.xB64 }],
+      recipients: [{ userId: OTHER, wrappingPublicKey: other.xB64 }],
     })
     expect(deps.signReadmission).toHaveBeenCalledWith({
       userId: ME,
       groupId: GROUP,
       subjectUserId: OTHER,
       subjectEd25519PublicKey: other.edB64,
-      subjectX25519PublicKey: other.xB64,
+      subjectWrappingPublicKey: other.xB64,
       inviteId: REQUEST_ID,
       inviterGrantRef: GRANT_REF,
       day: DAY,
@@ -459,7 +459,7 @@ function incoming(
     senderUserId: OTHER,
     requestId: REQUEST_ID,
     recipientEd25519PublicKey: me.edB64,
-    recipientX25519PublicKey: me.xB64,
+    recipientWrappingPublicKey: me.xB64,
     wrappedGroupKey: WRAPPED,
     admissionDay: DAY,
     admissionGrantRef: GRANT_REF,
@@ -470,7 +470,7 @@ function incoming(
     OTHER,
     ME,
     base64ToBytes(base.recipientEd25519PublicKey),
-    base64ToBytes(base.recipientX25519PublicKey),
+    base64ToBytes(base.recipientWrappingPublicKey),
     base.requestId,
     base.admissionGrantRef,
     base.admissionDay,
@@ -574,7 +574,7 @@ describe('prepareAcceptDM', () => {
     const stranger = person()
     const dm = incoming(sender, {
       recipientEd25519PublicKey: stranger.edB64,
-      recipientX25519PublicKey: stranger.xB64,
+      recipientWrappingPublicKey: stranger.xB64,
     })
     expect(await prepareAcceptDM(acceptDeps(sender), dm)).toEqual({
       ok: false,
@@ -582,10 +582,10 @@ describe('prepareAcceptDM', () => {
     })
   })
 
-  it('refuses when only the X25519 key differs from this device’s', async () => {
+  it('refuses when only the wrapping key differs from this device’s', async () => {
     const sender = person()
     const dm = incoming(sender, {
-      recipientX25519PublicKey: bytesToBase64(testWrappingKey().publicKey),
+      recipientWrappingPublicKey: bytesToBase64(testWrappingKey().publicKey),
     })
     expect(await prepareAcceptDM(acceptDeps(sender), dm)).toEqual({
       ok: false,

@@ -267,7 +267,7 @@ describe('leaveFailureMessage', () => {
 // hostile leaver never holds the next one. An admin takes the marker over
 // (runRotation.test.ts).
 describe('runLeave in a Rotating group (#178)', () => {
-  const wrapped = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+  const wrapped = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
   const rotatingView = (myRole: MembersView['myRole'], members: MemberEntry[]): MembersView => ({
     ...view(myRole, members),
     revocationMode: 'rotating',

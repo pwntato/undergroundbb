@@ -21,7 +21,7 @@ export interface EditPostDeps {
     readonly sortKey: string
     readonly generation: number
     readonly postGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: NonNullable<
       Extract<Awaited<ReturnType<typeof loadPostingKey>>, { ok: true }>['chain']
     >

@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/pwntato/undergroundbb/internal/config"
+	"github.com/pwntato/undergroundbb/internal/crypto"
 )
 
 func doRotationCall(t *testing.T, h *Handler, cookie *http.Cookie, method, gid, path string, body any) *httptest.ResponseRecorder {
@@ -65,7 +66,7 @@ func rewrapReq(gen int64, users ...registeredUser) rewrapMembersRequest {
 	for _, u := range users {
 		req.Wraps = append(req.Wraps, memberRewrapIn{
 			UserID:     u.userID,
-			WrappedKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+			WrappedKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		})
 	}
 	return req

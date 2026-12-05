@@ -16,7 +16,7 @@ const GROUP_ID = 'group-uuid-1'
 const INVITED_USER_ID = 'invitee-uuid-1'
 const INVITE_ID = 'invite-uuid-1'
 
-const WRAPPED_KEY = { ephemeralPub: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
+const WRAPPED_KEY = { kemCiphertext: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
 
 const GRANT_REF = 'GRANT#inviter-uuid-1#2026-09-06#a1b2c3d4e5f6a1b2'
 // 23:59 UTC: the admission is dated by the UTC day, not the local one.
@@ -32,15 +32,15 @@ const OWN_MEMBERSHIP: OwnMembershipForCompletion = {
 /** Builds a genuinely-signed PendingInviteCompletion, so acceptance-signature verification is exercised for real. */
 function realPendingInvite(): PendingInviteCompletion {
   const key = fixedSigningKey(4)
-  const x25519Pub = fixedWrappingPublicKey(6)
-  const payload = inviteAcceptancePayload(INVITE_ID, key.publicKey, x25519Pub)
+  const wrappingPub = fixedWrappingPublicKey(6)
+  const payload = inviteAcceptancePayload(INVITE_ID, key.publicKey, wrappingPub)
   const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
   return {
     inviteId: INVITE_ID,
     groupId: GROUP_ID,
     invitedUserId: INVITED_USER_ID,
     invitedEd25519PublicKey: toBase64(key.publicKey),
-    invitedX25519PublicKey: toBase64(x25519Pub),
+    invitedWrappingPublicKey: toBase64(wrappingPub),
     acceptanceSignature: toBase64(signature),
     // completeInviteCrypto (stubbed below) is what actually checks this in
     // production -- this test suite is only exercising
@@ -86,7 +86,7 @@ describe('runCompleteInvites', () => {
       ownGeneration: 0,
       invitedUserId: INVITED_USER_ID,
       invitedEd25519PublicKey: expect.any(String),
-      invitedX25519PublicKey: expect.any(String),
+      invitedWrappingPublicKey: expect.any(String),
       inviteMAC: expect.any(String),
       inviterGrantRef: GRANT_REF,
       day: '2026-10-07',
@@ -123,7 +123,7 @@ describe('runCompleteInvites', () => {
     const invite = realPendingInvite()
     const tampered: PendingInviteCompletion = {
       ...invite,
-      invitedX25519PublicKey: toBase64(fixedWrappingPublicKey(9)), // different key than what was signed
+      invitedWrappingPublicKey: toBase64(fixedWrappingPublicKey(9)), // different key than what was signed
     }
     const deps = makeDeps({
       pendingInviteCompletions: vi.fn().mockResolvedValue({ invites: [tampered] }),

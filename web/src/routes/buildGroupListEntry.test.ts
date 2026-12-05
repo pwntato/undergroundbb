@@ -4,7 +4,7 @@ import { buildGroupListEntry } from './buildGroupListEntry'
 
 const RESULT = {
   ok: true,
-  groupKeyWrapped: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+  groupKeyWrapped: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 } as Extract<CreateGroupResult, { ok: true }>
 
 const form = (over: Record<string, unknown>) =>

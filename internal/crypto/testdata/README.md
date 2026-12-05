@@ -24,17 +24,17 @@ why.
 - `signing`: Ed25519 `(private key, context, message) -> signature`, one
   case per `SigningContext`, plus the two `SignedPayload` cases (post and
   comment) built from their constituent fields per `docs/DESIGN.md`.
-- `wrapping`: X25519 ECIES `(recipient pub, ephemeral priv, plaintext, aad)
-  -> wrapped`, plus the `GENKEY#` chain-link case built from `aead` directly
-  (generation N encrypted under generation N+1 — see `docs/DESIGN.md:1131`)
-  and its negative direction (generation N cannot decrypt it).
-- `xwing_wrap`: X-Wing hybrid wrap (#401) `(seed, encapsulation randomness,
+- `xwing_wrap`: X-Wing hybrid wrap (#401), the only wrap to a user's key
+  since #403 removed the X25519-only one, `(seed, encapsulation randomness,
   nonce, plaintext, aad) -> public key, KEM ciphertext, shared secret,
   ciphertext`. The randomness is 64 bytes: 32 of ML-KEM coins, then the
   32-byte X25519 ephemeral key, the order `@noble/post-quantum`'s
   `encapsulate` takes. The web side checks these with noble's
   `ml_kem768_x25519`, an implementation independent of ours, so they pin
   X-Wing itself as well as our HKDF + AES-GCM wrap around it.
+- `genkey_chain`: the `GENKEY#` chain link, built from `aead` directly
+  (generation N encrypted under generation N+1, see `docs/DESIGN.md`) and
+  its negative direction (generation N cannot decrypt it).
 - `composite_signature`: composite Ed25519 + ML-DSA-65 signature (#405)
   `(seed, context, message) -> public key, signed message, signature`. The
   ML-DSA half is signed deterministically so the bytes are fixed (production

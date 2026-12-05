@@ -21,7 +21,7 @@ import (
 var ErrHandoffStale = errors.New("db: the handoff row is missing or stale")
 
 // SelfRekeyInput is the rotation an admin starts to bring their own entry
-// point to their new X25519 key after rotating their keys (#62). No member
+// point to their new X-Wing key after rotating their keys (#62). No member
 // leaves, so there is no removed subject.
 type SelfRekeyInput struct {
 	GroupID      string
@@ -35,7 +35,7 @@ type SelfRekeyInput struct {
 	// becomes their WrapEpoch and is checked against PROFILE in the same
 	// transaction.
 	CallerKeyEpoch uint64
-	// CallerWrappingKey is the caller's current X25519 public key: the handoff
+	// CallerWrappingKey is the caller's current X-Wing public key: the handoff
 	// row must name it.
 	CallerWrappingKey []byte
 	Reason            string

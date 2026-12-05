@@ -142,7 +142,7 @@ describe('removeMember', () => {
       rotation: {
         generation: 2,
         link: { nonce: 'n', ciphertext: 'c' },
-        removerWrappedKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+        removerWrappedKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
         startSignature: 'sig',
       },
     }

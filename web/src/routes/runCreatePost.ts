@@ -66,7 +66,7 @@ export interface PrepareDeps {
     readonly groupId: string
     readonly generation: number
     readonly postGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       readonly generation: number
       readonly wrapped: { nonce: string; ciphertext: string }
@@ -93,7 +93,7 @@ export type PostingKeyResult =
       readonly generation: number
       /** The generation new posts and comments are sealed under. */
       readonly postGeneration: number
-      readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+      readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
       readonly chain?: readonly {
         readonly generation: number
         readonly wrapped: { nonce: string; ciphertext: string }

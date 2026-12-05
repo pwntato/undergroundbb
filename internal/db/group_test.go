@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/models"
 )
 
@@ -39,9 +40,9 @@ func testCreateGroupInput(t *testing.T, groupID, creatorUserID string) CreateGro
 		ExpirationDays: 30,
 
 		GenerationKeyWrapped: models.WrappedKey{
-			EphemeralPub: make([]byte, 32),
-			Nonce:        make([]byte, 12),
-			Ciphertext:   []byte("wrapped-generation-key"),
+			KEMCiphertext: make([]byte, crypto.XWingCiphertextSize),
+			Nonce:         make([]byte, 12),
+			Ciphertext:    []byte("wrapped-generation-key"),
 		},
 
 		RootGrantSortKey:   "GRANT#" + creatorUserID + "#" + daySuffix,
@@ -123,8 +124,8 @@ func TestCreateGroupWritesAllThreeItems(t *testing.T) {
 	if membership.GSI1SK != "GROUP#"+groupID {
 		t.Errorf("MEMBER# GSI1SK = %q, want %q", membership.GSI1SK, "GROUP#"+groupID)
 	}
-	if len(membership.WrappedGroupKey.EphemeralPub) != 32 {
-		t.Errorf("MEMBER# WrappedGroupKey.EphemeralPub len = %d, want 32", len(membership.WrappedGroupKey.EphemeralPub))
+	if len(membership.WrappedGroupKey.KEMCiphertext) != crypto.XWingCiphertextSize {
+		t.Errorf("MEMBER# WrappedGroupKey.KEMCiphertext len = %d, want %d", len(membership.WrappedGroupKey.KEMCiphertext), crypto.XWingCiphertextSize)
 	}
 
 	grantOut, err := c.ddb.GetItem(ctx, getItemInput(c.table, "GROUP#"+groupID, in.RootGrantSortKey))

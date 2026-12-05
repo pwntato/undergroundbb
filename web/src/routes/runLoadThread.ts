@@ -43,7 +43,7 @@ export interface LoadThreadDeps {
     readonly groupId: string
     readonly postId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       readonly generation: number
       readonly wrapped: { nonce: string; ciphertext: string }
@@ -60,7 +60,7 @@ export interface LoadThreadDeps {
     readonly groupId: string
     readonly postId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       readonly generation: number
       readonly wrapped: { nonce: string; ciphertext: string }

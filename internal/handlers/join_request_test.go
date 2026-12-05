@@ -58,7 +58,7 @@ func approveBodyFor(t *testing.T, h *Handler, approver registeredUser, groupID, 
 	t.Helper()
 	return approveJoinRequestRequest{
 		RequestID:       requestID,
-		WrappedGroupKey: wrappedKey{EphemeralPub: b64(32), Nonce: b64(12), Ciphertext: b64(48)},
+		WrappedGroupKey: wrappedKey{KEMCiphertext: b64(crypto.XWingCiphertextSize), Nonce: b64(12), Ciphertext: b64(48)},
 		Generation:      0,
 		Admission:       signedAdmission(t, h, approver, groupID, requestID, requester),
 	}
@@ -119,7 +119,7 @@ func TestCreateJoinRequestStoresPendingRowWithTheRequestersKeys(t *testing.T) {
 	if jr.Status != models.JoinRequestPending || jr.RequestID != id || jr.RequesterUserID != f.requester.userID {
 		t.Errorf("row = %+v", jr)
 	}
-	if string(jr.Ed25519PublicKey) != string(f.requester.signPub) || string(jr.X25519PublicKey) != string(f.requester.wrapPub) {
+	if string(jr.Ed25519PublicKey) != string(f.requester.signPub) || string(jr.WrappingPublicKey) != string(f.requester.wrapPub) {
 		t.Error("the row holds keys other than the requester's own")
 	}
 	if jr.GSI1PK != "USER#"+f.requester.userID || !strings.HasPrefix(jr.GSI1SK, "REQ#"+time.Now().UTC().Format("2006-01-02")+"#") {
@@ -336,7 +336,7 @@ func TestListJoinRequestsReturnsPendingRequestsWithTheirSignedKeys(t *testing.T)
 	if e.UserID != f.requester.userID || e.RequestID != id {
 		t.Errorf("entry = %+v", e)
 	}
-	if e.Ed25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || e.X25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
+	if e.Ed25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || e.WrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
 		t.Errorf("the entry does not carry the requester's signed keys: %+v", e)
 	}
 	// The approver's client verifies this itself.
@@ -497,7 +497,7 @@ func TestApproveJoinRequestAdmitsTheRequesterAndStoresTheAdmission(t *testing.T)
 	if rec2.InviteID != id || rec2.InviterUserID != f.admin.userID {
 		t.Errorf("admission = invite id %q inviter %q, want request id %q and approver %q", rec2.InviteID, rec2.InviterUserID, id, f.admin.userID)
 	}
-	if rec2.InviteeEd25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || rec2.InviteeX25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
+	if rec2.InviteeEd25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || rec2.InviteeWrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
 		t.Error("the admission names keys other than the ones the requester signed")
 	}
 	admSig, _ := base64.StdEncoding.DecodeString(rec2.Signature)
