@@ -207,8 +207,15 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "newSigningPublicKey: must differ from your current key")
 		return
 	}
-	for _, old := range user.SupersededSigningKeys {
-		if bytes.Equal(newSigning, old.PublicKey) {
+	// The row keeps only the recent superseded keys (db.RowSupersededKeys);
+	// the KEYCHANGE# chain has every one.
+	chain, err := h.db.ListKeyChanges(r.Context(), userID, false)
+	if err != nil {
+		WriteInternalError(w, r, err, "could not rotate keys")
+		return
+	}
+	for _, kc := range chain {
+		if bytes.Equal(newSigning, kc.OldSigningPublicKey) {
 			WriteError(w, http.StatusBadRequest, "newSigningPublicKey: must not be a key you used before")
 			return
 		}
@@ -265,8 +272,9 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 
 		// Day resolution on purpose: keysOnDay accepts both keys on the day of
 		// the rotation, and nothing stores when in the day it happened (#147).
-		SupersededFrom:  from,
-		SupersededUntil: day.UTC().Format(time.RFC3339),
+		PriorSupersededKeys: user.SupersededSigningKeys,
+		SupersededFrom:      from,
+		SupersededUntil:     day.UTC().Format(time.RFC3339),
 
 		PreferencesBlob: prefs,
 		KeyChange: models.KeyChange{

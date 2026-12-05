@@ -404,6 +404,49 @@ func (c *Client) SweepHandoffs(ctx context.Context, userID string, currentWrappi
 const keyChangeServedAttrs = "PK, SK, KeyEpoch, #day, OldSigningPublicKey, OldWrappingPublicKey, " +
 	"NewSigningPublicKey, NewWrappingPublicKey, RosterDigest, OldSignature, NewSignature"
 
+// RowSupersededKeys is how many superseded signing keys the PROFILE row keeps
+// (#407). Each is a 1984-byte composite key, about 2 KB in the row and 2.7 KB
+// in JSON. Unbounded, the list put the row over DynamoDB's 400 KB item limit
+// after about 190 rotations, and a 100-user POST /api/users:batch over
+// Lambda's 6 MB response limit at about 21 rotations each. The full history
+// is the KEYCHANGE# chain, which keeps every old key (and survives account
+// deletion); GET /api/users/{id} serves the full list from it
+// (SupersededKeysFromChain). A batch entry whose list is shorter than its
+// KeyEpoch is a truncated one, and the client completes it from that read.
+// At 8, a 100-user batch is at most about 2.6 MB.
+const RowSupersededKeys = 8
+
+// RecentSupersededKeys appends next to prior and keeps the last
+// RowSupersededKeys entries.
+func RecentSupersededKeys(prior []models.SupersededKey, next models.SupersededKey) []models.SupersededKey {
+	all := append(append(make([]models.SupersededKey, 0, len(prior)+1), prior...), next)
+	if len(all) > RowSupersededKeys {
+		all = all[len(all)-RowSupersededKeys:]
+	}
+	return all
+}
+
+// SupersededKeysFromChain rebuilds the whole superseded-key list from a
+// KEYCHANGE# chain in epoch order, exactly as the rotations wrote it: link n
+// retired its OldSigningPublicKey on its Day, and that key became current
+// when link n-1 retired its own (the Unix epoch for the first). Every entry
+// the PROFILE row ever held is one of these, so the row's list is always a
+// suffix of this one.
+func SupersededKeysFromChain(chain []models.KeyChange) ([]models.SupersededKey, error) {
+	out := make([]models.SupersededKey, 0, len(chain))
+	from := time.Unix(0, 0).UTC().Format(time.RFC3339)
+	for _, kc := range chain {
+		day, err := time.Parse("2006-01-02", kc.Day)
+		if err != nil {
+			return nil, fmt.Errorf("db: key change %d has a malformed day %q", kc.KeyEpoch, kc.Day)
+		}
+		until := day.UTC().Format(time.RFC3339)
+		out = append(out, models.SupersededKey{PublicKey: kc.OldSigningPublicKey, From: from, Until: until})
+		from = until
+	}
+	return out, nil
+}
+
 // ListKeyChanges returns the user's KEYCHANGE# chain in epoch order. Roster is
 // filled in only when withRoster is set, which is for the owner's own pin list;
 // the public read of the chain passes false and the rows come back without it.
@@ -462,10 +505,14 @@ type RotateKeysInput struct {
 	NewSigningPublicKey  []byte
 	NewWrappingPublicKey []byte
 
-	// SupersededFrom and SupersededUntil are the RFC 3339 bounds appended to
-	// SupersededSigningKeys for the old signing key (day resolution).
-	SupersededFrom  string
-	SupersededUntil string
+	// PriorSupersededKeys is the PROFILE's SupersededSigningKeys as the
+	// handler read it (at ExpectedKeyEpoch, which the commit is conditioned
+	// on). SupersededFrom and SupersededUntil are the RFC 3339 bounds of the
+	// old signing key's entry (day resolution). The row keeps only the last
+	// RowSupersededKeys entries; see RowSupersededKeys.
+	PriorSupersededKeys []models.SupersededKey
+	SupersededFrom      string
+	SupersededUntil     string
 
 	// PreferencesBlob is the preferences re-sealed under the new X-Wing key, or
 	// nil when the account has none.
@@ -485,7 +532,8 @@ type RotateKeysInput struct {
 // "What a rotation writes"):
 //
 //   - PROFILE: the new public keys, the credentials re-wrapped under a new
-//     password, the old signing key appended to SupersededSigningKeys,
+//     password, the old signing key appended to SupersededSigningKeys (which
+//     keeps only the last RowSupersededKeys),
 //     KeyEpoch+1, SessionGeneration+1 and the re-sealed preferences, all
 //     conditioned on KeyEpoch and CredentialVersion still being what the
 //     request was signed against and on the old keys still being current.
@@ -504,29 +552,30 @@ func (c *Client) RotateKeys(ctx context.Context, in RotateKeysInput) error {
 	userID := in.Credentials.UserID
 	newEpoch := in.ExpectedKeyEpoch + 1
 
-	superseded, err := attributevalue.Marshal([]models.SupersededKey{{
+	superseded, err := attributevalue.Marshal(RecentSupersededKeys(in.PriorSupersededKeys, models.SupersededKey{
 		PublicKey: in.OldSigningPublicKey,
 		From:      in.SupersededFrom,
 		Until:     in.SupersededUntil,
-	}})
+	}))
 	if err != nil {
 		return err
 	}
 	vals, err := attributevalue.MarshalMap(map[string]any{
-		":newSign":   in.NewSigningPublicKey,
-		":newWrap":   in.NewWrappingPublicKey,
-		":oldSign":   in.OldSigningPublicKey,
-		":oldWrap":   in.OldWrappingPublicKey,
-		":newEpoch":  newEpoch,
-		":expEpoch":  in.ExpectedKeyEpoch,
-		":emptyList": []models.SupersededKey{},
+		":newSign":  in.NewSigningPublicKey,
+		":newWrap":  in.NewWrappingPublicKey,
+		":oldSign":  in.OldSigningPublicKey,
+		":oldWrap":  in.OldWrappingPublicKey,
+		":newEpoch": newEpoch,
+		":expEpoch": in.ExpectedKeyEpoch,
 	})
 	if err != nil {
 		return err
 	}
+	// The whole list is replaced, not appended to: the KeyEpoch condition
+	// below means nothing else changed it since the handler read it.
 	extras := profileExtras{
 		set: ", SigningPublicKey = :newSign, WrappingPublicKey = :newWrap, KeyEpoch = :newEpoch, " +
-			"SupersededSigningKeys = list_append(if_not_exists(SupersededSigningKeys, :emptyList), :superseded)",
+			"SupersededSigningKeys = :superseded",
 		values: map[string]types.AttributeValue{
 			":newSign":    vals[":newSign"],
 			":newWrap":    vals[":newWrap"],
@@ -534,7 +583,6 @@ func (c *Client) RotateKeys(ctx context.Context, in RotateKeysInput) error {
 			":oldWrap":    vals[":oldWrap"],
 			":newEpoch":   vals[":newEpoch"],
 			":expEpoch":   vals[":expEpoch"],
-			":emptyList":  vals[":emptyList"],
 			":superseded": superseded,
 		},
 		condition: " AND attribute_not_exists(DeletedAt) AND SigningPublicKey = :oldSign AND WrappingPublicKey = :oldWrap",

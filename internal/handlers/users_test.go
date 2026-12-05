@@ -133,10 +133,10 @@ func TestGetUserServesSupersededKeys(t *testing.T) {
 // KeyEpoch is plaintext and served (#62); an account that never rotated has no
 // attribute and reads as 0.
 func TestProjectUserServesKeyEpoch(t *testing.T) {
-	if got := projectUser("u", &models.User{}).KeyEpoch; got != 0 {
+	if got := projectUser("u", &models.User{}, nil).KeyEpoch; got != 0 {
 		t.Errorf("absent KeyEpoch served as %d, want 0", got)
 	}
-	if got := projectUser("u", &models.User{KeyEpoch: 2}).KeyEpoch; got != 2 {
+	if got := projectUser("u", &models.User{KeyEpoch: 2}, nil).KeyEpoch; got != 2 {
 		t.Errorf("KeyEpoch = %d, want 2", got)
 	}
 }
