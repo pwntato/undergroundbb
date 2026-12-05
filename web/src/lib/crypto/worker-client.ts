@@ -241,7 +241,7 @@ export function generateSignupMaterial(
   })
 }
 
-/** Runs completeLogin in the crypto worker, returning the Ed25519 signature over the challenge nonce. */
+/** Runs completeLogin in the crypto worker, returning the composite signature over the challenge nonce. */
 export function completeLogin(req: Omit<CompleteLoginRequest, 'kind' | 'id'>): Promise<string> {
   const id = nextRequestID()
   const fullReq: CompleteLoginRequest = { kind: 'completeLogin', id, ...req }

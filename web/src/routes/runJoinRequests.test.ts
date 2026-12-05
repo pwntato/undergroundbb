@@ -61,7 +61,7 @@ function entryFor(p: Person, over: Partial<JoinRequestEntry> = {}): JoinRequestE
   return {
     userId,
     requestId,
-    ed25519PublicKey: p.edB64,
+    signingPublicKey: p.edB64,
     wrappingPublicKey: p.xB64,
     signature: bytesToBase64(sig),
     day: DAY,
@@ -427,7 +427,7 @@ describe('runApproveJoinRequest', () => {
       expect.objectContaining({
         groupId: GROUP,
         subjectUserId: REQUESTER,
-        subjectEd25519PublicKey: p.edB64,
+        subjectSigningPublicKey: p.edB64,
         subjectWrappingPublicKey: p.xB64,
         inviteId: REQUEST_ID,
         inviterGrantRef: GRANT_REF,

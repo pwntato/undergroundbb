@@ -241,7 +241,7 @@ type admissionVector struct {
 	GroupID         string `json:"group_id"`
 	InviterUUID     string `json:"inviter_uuid"`
 	InviteeUUID     string `json:"invitee_uuid"`
-	InviteeEdHex    string `json:"invitee_ed25519_hex"`
+	InviteeSigningHex    string `json:"invitee_signing_hex"`
 	InviteeXHex     string `json:"invitee_x25519_hex"`
 	InviteID        string `json:"invite_id"`
 	InviterGrantRef string `json:"inviter_grant_ref"`
@@ -942,8 +942,7 @@ func main() {
 			{"second_user", "verification-target-2", "verified-uuid-2"},
 		} {
 			// The verified user's keys are composite + X-Wing (#402/#406), so
-			// the fingerprint is a real v2 one. The verifier still signs with
-			// Ed25519 until #407.
+			// the fingerprint is a real v2 one.
 			targetSignKey, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(tc.seed))
 			if err != nil {
 				panic(err)
@@ -1240,7 +1239,7 @@ func main() {
 				GroupID:         groupID,
 				InviterUUID:     inviterUUID,
 				InviteeUUID:     inviteeUUID,
-				InviteeEdHex:    hex.EncodeToString(inviteePub),
+				InviteeSigningHex:    hex.EncodeToString(inviteePub),
 				InviteeXHex:     hex.EncodeToString(inviteeX),
 				InviteID:        inviteID,
 				InviterGrantRef: tc.ref,

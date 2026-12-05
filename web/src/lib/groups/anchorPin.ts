@@ -1,4 +1,4 @@
-// Trust-on-first-use pin of a group's chain anchor (creator uuid + Ed25519
+// Trust-on-first-use pin of a group's chain anchor (creator uuid + composite
 // key) -- issue #55. The first time this browser sees a group's anchor and
 // its root grant verifies, the anchor is remembered here; later the served
 // anchor must match, so a server that swaps in an invented creator after

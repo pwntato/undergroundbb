@@ -284,7 +284,7 @@ export async function runStartDM(
       userId: deps.selfUserId,
       groupId: material.groupId,
       subjectUserId: recipientUserId,
-      subjectEd25519PublicKey: found.served.signingPublicKey,
+      subjectSigningPublicKey: found.served.signingPublicKey,
       subjectWrappingPublicKey: found.served.wrappingPublicKey,
       inviteId: material.requestId,
       inviterGrantRef: signed.rootGrantSortKey,
@@ -446,7 +446,7 @@ async function verifyIncoming(deps: AcceptDMDeps, dm: IncomingDM): Promise<Verif
   let x: Uint8Array
   let signature: Uint8Array
   try {
-    ed = base64ToBytes(dm.recipientEd25519PublicKey)
+    ed = base64ToBytes(dm.recipientSigningPublicKey)
     x = base64ToBytes(dm.recipientWrappingPublicKey)
     signature = base64ToBytes(dm.admissionSignature)
   } catch {

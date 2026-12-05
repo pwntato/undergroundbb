@@ -37,7 +37,7 @@ const (
 // (docs/DESIGN.md, "What a rotation writes"). The client signs
 // crypto.KeyRotationPayload(userUUID, oldSigning, oldWrapping, newSigning,
 // newWrapping, signedDay, expectedKeyEpoch, RosterDigest(roster)) twice under
-// crypto.ContextKeyRotation: OldSignature with the current Ed25519 key,
+// crypto.ContextKeyRotation: OldSignature with the current composite signing key,
 // NewSignature with the new one. All keys and signatures are base64.
 type rotateKeysRequest struct {
 	ExpectedKeyEpoch          uint64 `json:"expectedKeyEpoch"`
@@ -82,7 +82,7 @@ func writeGroupsConflict(w http.ResponseWriter, msg, code string, groups []strin
 
 // rotateKeys implements POST /api/account/rotate-keys -- issue #62, slice 2.
 //
-// A session AND two signatures: the old Ed25519 key proves the caller holds the
+// A session AND two signatures: the old composite signing key proves the caller holds the
 // keys being replaced (so this is not a way out of losing both credentials, and
 // nobody can rotate an account they cannot already open), the new one proves
 // they hold the new private key. The server checks both, the signed day against

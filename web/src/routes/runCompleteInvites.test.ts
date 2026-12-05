@@ -40,12 +40,12 @@ function realPendingInvite(): PendingInviteCompletion {
     inviteId: INVITE_ID,
     groupId: GROUP_ID,
     invitedUserId: INVITED_USER_ID,
-    invitedEd25519PublicKey: toBase64(key.publicKey),
+    invitedSigningPublicKey: toBase64(key.publicKey),
     invitedWrappingPublicKey: toBase64(wrappingPub),
     acceptanceSignature: toBase64(signature),
     // completeInviteCrypto (stubbed below) is what actually checks this in
     // production -- this test suite is only exercising
-    // runCompleteInvites.ts's OWN orchestration (the Ed25519 re-verify,
+    // runCompleteInvites.ts's OWN orchestration (the composite re-verify,
     // the getOwnMembership/completeInviteCrypto/completeInvite call
     // sequence), so a fixed placeholder is enough everywhere except
     // credential-material.test.ts, which is where inviteMAC's real
@@ -86,7 +86,7 @@ describe('runCompleteInvites', () => {
       ownWrappedGroupKey: WRAPPED_KEY,
       ownGeneration: 0,
       invitedUserId: INVITED_USER_ID,
-      invitedEd25519PublicKey: expect.any(String),
+      invitedSigningPublicKey: expect.any(String),
       invitedWrappingPublicKey: expect.any(String),
       inviteMAC: expect.any(String),
       inviterGrantRef: GRANT_REF,

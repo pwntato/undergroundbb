@@ -239,7 +239,7 @@ async function inspect(
   let xKey: Uint8Array
   let signature: Uint8Array
   try {
-    edKey = base64ToBytes(request.ed25519PublicKey)
+    edKey = base64ToBytes(request.signingPublicKey)
     xKey = base64ToBytes(request.wrappingPublicKey)
     signature = base64ToBytes(request.signature)
   } catch {
@@ -288,7 +288,7 @@ async function inspect(
   // The wrap goes to the keys they signed, and the server refuses it unless those are still their
   // current keys. Check that here too, so a request signed under old keys is never confirmed.
   if (
-    !sameKey(served.signingPublicKey, request.ed25519PublicKey) ||
+    !sameKey(served.signingPublicKey, request.signingPublicKey) ||
     !sameKey(served.wrappingPublicKey, request.wrappingPublicKey)
   ) {
     return { ok: false, kind: 'requesterKeysChanged' }
@@ -400,7 +400,7 @@ export async function runApproveJoinRequest(
       userId: deps.selfUserId,
       groupId,
       subjectUserId: request.userId,
-      subjectEd25519PublicKey: request.ed25519PublicKey,
+      subjectSigningPublicKey: request.signingPublicKey,
       subjectWrappingPublicKey: request.wrappingPublicKey,
       inviteId: request.requestId,
       inviterGrantRef: grantRef,

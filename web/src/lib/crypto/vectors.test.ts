@@ -257,7 +257,7 @@ interface VectorFile {
     group_id: string
     inviter_uuid: string
     invitee_uuid: string
-    invitee_ed25519_hex: string
+    invitee_signing_hex: string
     invitee_x25519_hex: string
     invite_id: string
     inviter_grant_ref: string
@@ -479,9 +479,9 @@ describe('signing vectors', () => {
       const signature = compositeSignDeterministic(key, tc.context as SigningContext, message)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
 
-      expect(
-        compositeVerify(key.publicKey, tc.context as SigningContext, message, signature),
-      ).toBe(true)
+      expect(compositeVerify(key.publicKey, tc.context as SigningContext, message, signature)).toBe(
+        true,
+      )
     })
   }
 })
@@ -563,9 +563,7 @@ describe('composite_signature vectors', () => {
       expect(bytesToHex(compositeSignDeterministic(key, ctx, message))).toBe(tc.signature_hex)
       const sig = hexToBytes(tc.signature_hex)
       expect(compositeVerify(key.publicKey, ctx, message, sig)).toBe(true)
-      expect(compositeVerify(key.publicKey, SigningContext.RoleGrant, message, sig)).toBe(
-        false,
-      )
+      expect(compositeVerify(key.publicKey, SigningContext.RoleGrant, message, sig)).toBe(false)
     })
   }
 })
@@ -748,7 +746,11 @@ describe('successor designation vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = compositeSignDeterministic(key, SigningContext.SuccessorDesignation, payload)
+      const signature = compositeSignDeterministic(
+        key,
+        SigningContext.SuccessorDesignation,
+        payload,
+      )
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -853,7 +855,7 @@ describe('admission vectors', () => {
         tc.group_id,
         tc.inviter_uuid,
         tc.invitee_uuid,
-        hexToBytes(tc.invitee_ed25519_hex),
+        hexToBytes(tc.invitee_signing_hex),
         hexToBytes(tc.invitee_x25519_hex),
         tc.invite_id,
         tc.inviter_grant_ref,
@@ -959,18 +961,18 @@ describe('key rotation vectors', () => {
       const newSig = compositeSignDeterministic(newKey, SigningContext.KeyRotation, payload)
       expect(bytesToHex(oldSig)).toBe(tc.old_signature_hex)
       expect(bytesToHex(newSig)).toBe(tc.new_signature_hex)
-      expect(
-        compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, oldSig),
-      ).toBe(true)
-      expect(
-        compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, newSig),
-      ).toBe(true)
-      expect(
-        compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, newSig),
-      ).toBe(false)
-      expect(
-        compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, oldSig),
-      ).toBe(false)
+      expect(compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, oldSig)).toBe(
+        true,
+      )
+      expect(compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, newSig)).toBe(
+        true,
+      )
+      expect(compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, newSig)).toBe(
+        false,
+      )
+      expect(compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, oldSig)).toBe(
+        false,
+      )
     })
   }
 })

@@ -63,7 +63,7 @@ func endOfUTCDayStr(t time.Time) string {
 
 // signedCreateInviteRequest builds a genuinely-signed createInviteRequest
 // for inviter, matching signedCreateGroupRequest's own reasoning: a real
-// Ed25519 signature over the real payload, so acceptInvite/createInvite's
+// composite signature over the real payload, so acceptInvite/createInvite's
 // crypto.Verify calls exercise real cryptography. approxExpiresAt is rounded
 // to the end of its own UTC day (endOfUTCDayStr) before signing -- callers
 // pass roughly how far out they want the invite to expire, not the exact
@@ -374,7 +374,7 @@ func TestCompleteInviteStoresAdmission(t *testing.T) {
 		t.Errorf("stored admission differs from the signed one: %+v vs %+v", got, adm)
 	}
 	// The stored fields must rebuild the signed payload, or no verifier can.
-	ed, _ := base64.StdEncoding.DecodeString(got.InviteeEd25519PublicKey)
+	ed, _ := base64.StdEncoding.DecodeString(got.InviteeSigningPublicKey)
 	x, _ := base64.StdEncoding.DecodeString(got.InviteeWrappingPublicKey)
 	sig, _ := base64.StdEncoding.DecodeString(got.Signature)
 	payload := crypto.AdmissionPayload(groupID, got.InviterUserID, got.InviteeUserID, ed, x, got.InviteID, got.InviterGrantRef, got.Day, got.Generation)

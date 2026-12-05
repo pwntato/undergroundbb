@@ -18,9 +18,9 @@ import (
 // built to survive one. Ed25519 stays in so that a flaw found in the much
 // younger ML-DSA cannot alone forge anything either.
 //
-// Nothing calls this yet: #406 gives every identity a composite key and #407
-// moves every signed record onto it. Prod is wiped before it goes live
-// (#408), so there are no Ed25519-only signatures to keep accepting.
+// Every identity holds a composite key (#406) and every signed record is
+// composite-signed (#407). Prod is wiped before it goes live (#408), so there
+// are no Ed25519-only signatures to keep accepting.
 //
 // Layout, all fixed widths:
 //

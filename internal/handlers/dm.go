@@ -123,7 +123,7 @@ func (h *Handler) dmCreateInput(w http.ResponseWriter, r *http.Request, req *cre
 	return &db.CreateDMInput{
 		RecipientUserID:            body.RecipientUserID,
 		RequestID:                  body.RequestID,
-		RecipientEd25519:           recipient.SigningPublicKey,
+		RecipientSigningPublicKey:           recipient.SigningPublicKey,
 		RecipientWrappingPublicKey: recipient.WrappingPublicKey,
 		RecipientKeyEpoch:          recipient.KeyEpoch,
 		WrappedGroupKey:            wrapped,
@@ -158,7 +158,7 @@ type dmIncomingEntry struct {
 	GroupID                    string     `json:"groupId"`
 	SenderUserID               string     `json:"senderUserId"`
 	RequestID                  string     `json:"requestId"`
-	RecipientEd25519           string     `json:"recipientEd25519PublicKey"`
+	RecipientSigningPublicKey           string     `json:"recipientSigningPublicKey"`
 	RecipientWrappingPublicKey string     `json:"recipientWrappingPublicKey"`
 	WrappedGroupKey            wrappedKey `json:"wrappedGroupKey"`
 	AdmissionDay               string     `json:"admissionDay"`
@@ -171,7 +171,7 @@ func dmIncomingOf(q *models.DMRequest) dmIncomingEntry {
 		GroupID:                    q.GroupID,
 		SenderUserID:               q.SenderUserID,
 		RequestID:                  q.RequestID,
-		RecipientEd25519:           encodeBase64(q.RecipientEd25519),
+		RecipientSigningPublicKey:           encodeBase64(q.RecipientSigningPublicKey),
 		RecipientWrappingPublicKey: encodeBase64(q.RecipientWrappingPublicKey),
 		WrappedGroupKey: wrappedKey{
 			KEMCiphertext: encodeBase64(q.WrappedGroupKey.KEMCiphertext),
@@ -247,7 +247,7 @@ func (h *Handler) acceptDM(w http.ResponseWriter, r *http.Request) {
 		WriteInternalError(w, r, err, "could not open the direct message")
 		return
 	}
-	if string(self.SigningPublicKey) != string(req.RecipientEd25519) || string(self.WrappingPublicKey) != string(req.RecipientWrappingPublicKey) {
+	if string(self.SigningPublicKey) != string(req.RecipientSigningPublicKey) || string(self.WrappingPublicKey) != string(req.RecipientWrappingPublicKey) {
 		WriteErrorWithCode(w, http.StatusConflict, "your keys changed since this message was sent; decline it and message them yourself (they can also withdraw it and send it again)", "keys_changed")
 		return
 	}

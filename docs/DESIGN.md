@@ -1496,7 +1496,7 @@ invitee's:
    server, so `k` reaches exactly the party who was actually handed the link, and the server never
    sees it.
 2. **Invitee accepts.** Verifies the inviter's signature, then signs
-   `{invite_id, ed25519_pub, wrapping_pub}` with their own key, and additionally computes
+   `{invite_id, signing_pub, wrapping_pub}` with their own key, and additionally computes
    `invite_mac = HMAC-SHA256(k, that same signed payload)` using the `k` carried in the link's
    fragment. `invite_mac` is submitted alongside the signature and stored (opaquely — the server
    cannot derive `k` and never checks it) so step 3 can read it back.
@@ -1506,9 +1506,9 @@ invitee's:
    unilaterally.
 
 **Why step 2's signature alone is not enough, and what `invite_mac` actually closes.** Signing
-`{invite_id, ed25519_pub, wrapping_pub}` proves those two public keys are mutually consistent — that
+`{invite_id, signing_pub, wrapping_pub}` proves those two public keys are mutually consistent — that
 whoever signed this payload controls the matching Ed25519 private key — but every value step 3
-checks it against (`ed25519_pub`, `wrapping_pub`, and the signature itself) arrives in the **same**
+checks it against (`signing_pub`, `wrapping_pub`, and the signature itself) arrives in the **same**
 server response, which the server fully controls. A malicious or compromised server can mint its
 own fresh keypair, sign this payload itself, and serve that as if a real invitee had accepted; the
 signature verifies perfectly, because the forger did sign their own keys, and step 3 would wrap the
@@ -1696,7 +1696,7 @@ to be admitted *as* a real requester, who then never receives a key.
 
 `POST /api/groups/{id}/join-requests` writes one `REQ#<requester uuid>` row in the group's partition
 (`GROUP#<gid>`), so there is **one slot per user per group**. The requester signs
-`JoinRequestPayload(request_id, group_id, requester_uuid, ed25519_pub, wrapping_pub)` under
+`JoinRequestPayload(request_id, group_id, requester_uuid, signing_pub, wrapping_pub)` under
 `underground-bb:join-request:v1` with a fresh request id and their *current* keys; the keys are read from
 their profile, never from the request. The uuid is signed because it is the only identity claim a join
 request carries (an invite gets that binding from the link it was sent to): without it a request signed by

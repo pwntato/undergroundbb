@@ -45,7 +45,7 @@ type CreateGroupInput struct {
 	// same transaction, so a creator who has just rotated cannot land a wrap to
 	// the key they replaced.
 	CreatorKeyEpoch uint64
-	// TrustAnchorSignature is the creator's signature (crypto.Sign under
+	// TrustAnchorSignature is the creator's signature (crypto.CompositeSign under
 	// crypto.ContextTrustAnchor, over crypto.TrustAnchorPayload) proving
 	// CreatorUserID actually holds CreatorSigningPublicKey's private half.
 	// This package does not itself call crypto.Verify -- see CreateGroup's
@@ -83,7 +83,7 @@ type CreateGroupInput struct {
 	// doubles as the signed payload's grantorGrantRef for any grant issued
 	// later against this one and as the actual DynamoDB sort key here.
 	RootGrantSortKey string
-	// RootGrantSignature is the creator's self-signature (crypto.Sign under
+	// RootGrantSignature is the creator's self-signature (crypto.CompositeSign under
 	// crypto.ContextRoleGrant, over crypto.RoleGrantPayload with an empty
 	// grantorGrantRef) over the root grant -- see models.RoleGrant's own doc
 	// comment.

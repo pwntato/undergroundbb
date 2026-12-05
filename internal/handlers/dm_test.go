@@ -152,7 +152,7 @@ func TestCreateDMWritesTheSendersSideOnly(t *testing.T) {
 		t.Fatalf("slot = %v, %v", slot, err)
 	}
 	if slot.SenderUserID != f.sender.userID || slot.RequestID != req.DM.RequestID ||
-		string(slot.RecipientEd25519) != string(f.recipient.signPub) || string(slot.RecipientWrappingPublicKey) != string(f.recipient.wrapPub) {
+		string(slot.RecipientSigningPublicKey) != string(f.recipient.signPub) || string(slot.RecipientWrappingPublicKey) != string(f.recipient.wrapPub) {
 		t.Errorf("slot = %+v", slot)
 	}
 	if slot.GSI1PK != "USER#"+f.recipient.userID || slot.GSI1SK != "DMREQ#"+req.GroupID {

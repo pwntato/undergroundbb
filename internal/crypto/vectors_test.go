@@ -252,7 +252,7 @@ type admissionVector struct {
 	GroupID         string `json:"group_id"`
 	InviterUUID     string `json:"inviter_uuid"`
 	InviteeUUID     string `json:"invitee_uuid"`
-	InviteeEdHex    string `json:"invitee_ed25519_hex"`
+	InviteeSigningHex    string `json:"invitee_signing_hex"`
 	InviteeXHex     string `json:"invitee_x25519_hex"`
 	InviteID        string `json:"invite_id"`
 	InviterGrantRef string `json:"inviter_grant_ref"`
@@ -1113,7 +1113,7 @@ func TestVectorAdmission(t *testing.T) {
 			wantSig := mustHex(t, tc.SignatureHex)
 
 			gotPayload := AdmissionPayload(tc.GroupID, tc.InviterUUID, tc.InviteeUUID,
-				mustHex(t, tc.InviteeEdHex), mustHex(t, tc.InviteeXHex), tc.InviteID, tc.InviterGrantRef, tc.Day, tc.Generation)
+				mustHex(t, tc.InviteeSigningHex), mustHex(t, tc.InviteeXHex), tc.InviteID, tc.InviterGrantRef, tc.Day, tc.Generation)
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("AdmissionPayload = %x, want %x", gotPayload, wantPayload)
 			}

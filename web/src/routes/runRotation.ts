@@ -701,9 +701,9 @@ async function checkLeaverKey(
     record === undefined
       ? []
       : [
-          base64ToBytes(record.inviteeEd25519PublicKey),
+          base64ToBytes(record.inviteeSigningPublicKey),
           ...(history
-            ? keysCarriedFrom(history, base64ToBytes(record.inviteeEd25519PublicKey))
+            ? keysCarriedFrom(history, base64ToBytes(record.inviteeSigningPublicKey))
             : []),
         ]
   return record !== undefined && signedBy(signers)

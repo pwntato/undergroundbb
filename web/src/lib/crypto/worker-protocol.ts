@@ -426,7 +426,7 @@ export interface GetOwnFingerprintResponse {
 
 /**
  * Signs step 1 of the invite handshake (issue #38) -- the inviter's own
- * Ed25519 signature over the invite's creation payload. Like
+ * composite signature over the invite's creation payload. Like
  * SignGroupCreationRequest, relies entirely on the worker's own liveKeys
  * cache and carries no key material of its own.
  */
@@ -465,7 +465,7 @@ export interface SignInviteCreationResponse {
 
 /**
  * Signs step 2 of the invite handshake (issue #39) -- the invitee's own
- * Ed25519 signature over the invite's acceptance payload, binding their own
+ * composite signature over the invite's acceptance payload, binding their own
  * current signing/wrapping public keys (read from liveKeys, not passed in --
  * same reasoning as every other liveKeys-backed request).
  */
@@ -501,13 +501,13 @@ export interface SignInviteAcceptanceResponse {
  * signed X-Wing public key. ownWrappedGroupKey/ownGeneration are the
  * caller's own MEMBER# entry (from GET /api/groups, exactly like
  * DecryptGroupNamesRequest's per-group shape); inviteId/invitedUserId/
- * invitedEd25519PublicKey/invitedWrappingPublicKey/inviteMAC come from
+ * invitedSigningPublicKey/invitedWrappingPublicKey/inviteMAC come from
  * GET /api/invites/pending-completions, already re-verified against
  * AcceptanceSignature by the caller (see worker.ts's own completeInvite
  * handler) before this request is sent.
  *
  * inviteMAC is what this request itself DOES still need checked, and
- * deliberately cannot be checked by the caller the way the Ed25519
+ * deliberately cannot be checked by the caller the way the composite
  * signature is: verifying it requires re-deriving k from the inviter's own
  * long-term signing seed (deriveInviteMACKey), which exists only inside
  * this worker's liveKeys cache and never crosses postMessage. See
@@ -524,7 +524,7 @@ export interface CompleteInviteRequest {
   readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly ownGeneration: number
   readonly invitedUserId: string
-  readonly invitedEd25519PublicKey: string
+  readonly invitedSigningPublicKey: string
   readonly invitedWrappingPublicKey: string
   readonly inviteMAC: string
   /** The inviter's own current grant address, signed into the admission (#178). */
@@ -556,7 +556,7 @@ export interface SignReadmissionRequest {
   readonly userId: string
   readonly groupId: string
   readonly subjectUserId: string
-  readonly subjectEd25519PublicKey: string
+  readonly subjectSigningPublicKey: string
   readonly subjectWrappingPublicKey: string
   /** A fresh UUID for the invite slot. */
   readonly inviteId: string

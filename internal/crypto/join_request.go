@@ -27,12 +27,12 @@ package crypto
 // Sign this payload under ContextJoinRequest. Same length-prefixed encoding as
 // InviteAcceptancePayload, and the same permanent-lockout warning: this must
 // never change once a real request has been signed under it.
-func JoinRequestPayload(requestID, groupID, requesterUserID string, requesterEd25519PublicKey, requesterWrappingPublicKey []byte) []byte {
+func JoinRequestPayload(requestID, groupID, requesterUserID string, requesterSigningPublicKey, requesterWrappingPublicKey []byte) []byte {
 	fields := [][]byte{
 		[]byte(requestID),
 		[]byte(groupID),
 		[]byte(requesterUserID),
-		requesterEd25519PublicKey,
+		requesterSigningPublicKey,
 		requesterWrappingPublicKey,
 	}
 	return lengthPrefixedConcat(fields)

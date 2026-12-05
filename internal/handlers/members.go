@@ -547,7 +547,7 @@ const (
 )
 
 // grantAnchor is the group's stored chain anchor: the creator's uuid and the
-// Ed25519 key that was current at creation, with the creator's signature over
+// composite signing key that was current at creation, with the creator's signature over
 // them (crypto.TrustAnchorPayload). The signature is over the contextualized
 // message: verify it under crypto.ContextTrustAnchor, not as a plain Ed25519
 // check over the payload, which rejects every row. A verifier checks it before
@@ -691,7 +691,7 @@ type admissionEntry struct {
 	InviteeUserID            string `json:"inviteeUserId"`
 	InviterUserID            string `json:"inviterUserId"`
 	InviteID                 string `json:"inviteId"`
-	InviteeEd25519PublicKey  string `json:"inviteeEd25519PublicKey"`
+	InviteeSigningPublicKey  string `json:"inviteeSigningPublicKey"`
 	InviteeWrappingPublicKey string `json:"inviteeWrappingPublicKey"`
 	InviterGrantRef          string `json:"inviterGrantRef"`
 	Day                      string `json:"day"`
@@ -757,7 +757,7 @@ func (h *Handler) listAdmissions(w http.ResponseWriter, r *http.Request) {
 			InviteeUserID:            a.InviteeUserID,
 			InviterUserID:            a.InviterUserID,
 			InviteID:                 a.InviteID,
-			InviteeEd25519PublicKey:  enc(a.InviteeEd25519PublicKey),
+			InviteeSigningPublicKey:  enc(a.InviteeSigningPublicKey),
 			InviteeWrappingPublicKey: enc(a.InviteeWrappingPublicKey),
 			InviterGrantRef:          a.InviterGrantRef,
 			Day:                      a.Day,

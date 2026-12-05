@@ -239,7 +239,7 @@ describe('runStartDM', () => {
       userId: ME,
       groupId: GROUP,
       subjectUserId: OTHER,
-      subjectEd25519PublicKey: other.edB64,
+      subjectSigningPublicKey: other.edB64,
       subjectWrappingPublicKey: other.xB64,
       inviteId: REQUEST_ID,
       inviterGrantRef: GRANT_REF,
@@ -459,7 +459,7 @@ function incoming(
     groupId: GROUP,
     senderUserId: OTHER,
     requestId: REQUEST_ID,
-    recipientEd25519PublicKey: me.edB64,
+    recipientSigningPublicKey: me.edB64,
     recipientWrappingPublicKey: me.xB64,
     wrappedGroupKey: WRAPPED,
     admissionDay: DAY,
@@ -470,7 +470,7 @@ function incoming(
     GROUP,
     OTHER,
     ME,
-    base64ToBytes(base.recipientEd25519PublicKey),
+    base64ToBytes(base.recipientSigningPublicKey),
     base64ToBytes(base.recipientWrappingPublicKey),
     base.requestId,
     base.admissionGrantRef,
@@ -574,7 +574,7 @@ describe('prepareAcceptDM', () => {
     const sender = person()
     const stranger = person()
     const dm = incoming(sender, {
-      recipientEd25519PublicKey: stranger.edB64,
+      recipientSigningPublicKey: stranger.edB64,
       recipientWrappingPublicKey: stranger.xB64,
     })
     expect(await prepareAcceptDM(acceptDeps(sender), dm)).toEqual({

@@ -29,7 +29,7 @@ export interface RemovalLink {
   readonly generation: number
   readonly removerUserId?: string
   readonly removedUserId?: string
-  /** Base64 Ed25519 signature under SigningContext.RotationStart (RotationRekey for a re-key). */
+  /** Base64 composite signature under SigningContext.RotationStart (RotationRekey for a re-key). */
   readonly startSignature?: string
   /**
    * Set instead of removedUserId when the link was minted by a re-key, which

@@ -52,12 +52,12 @@ export function generateDesignationSortKey(adminUUID: string, now: Date = new Da
  * Builds the canonical byte string a group's trust-anchor signature covers
  * -- see docs/DESIGN.md, "Roles and the chain of trust": "The anchor is
  * signed by the creator at group creation" over the creator's uuid, their
- * Ed25519 public key at that moment, and the group id. Signing the group id
+ * composite signing public key at that moment, and the group id. Signing the group id
  * as well as the creator's own identity is what stops a creator-signed
  * anchor from one group being replayed as the anchor of a different group
  * the same creator did not create.
  *
- * Sign this payload under ed25519.SigningContext.TrustAnchor; verify it the
+ * Sign this payload under SigningContext.TrustAnchor; verify it the
  * same way. Same length-prefixed encoding as payload.ts's signedPayload,
  * for the same reason (an unambiguous concatenation without relying on a
  * separator byte the fields themselves might contain). This encoding must
@@ -94,7 +94,7 @@ export function trustAnchorPayload(
  * internal/crypto/group.go's RoleGrantPayload for the full reasoning this
  * must match byte-for-byte.
  *
- * Sign this payload under ed25519.SigningContext.RoleGrant; verify it the
+ * Sign this payload under SigningContext.RoleGrant; verify it the
  * same way. Same length-prefixed encoding as trustAnchorPayload, and the
  * same warning: this must never change once a real grant has been signed
  * under it.
@@ -117,7 +117,7 @@ export function roleGrantPayload(
 }
 
 /**
- * Builds the bytes an inviter signs (under ed25519.SigningContext.Admission)
+ * Builds the bytes an inviter signs (under SigningContext.Admission)
  * when they complete an invite (#178): the durable record that this inviter
  * admitted this invitee, with these keys, into this group. `inviterGrantRef`
  * is the sort key of the inviter's own current grant (the creator's is the
@@ -132,7 +132,7 @@ export function admissionPayload(
   groupId: string,
   inviterUUID: string,
   inviteeUUID: string,
-  inviteeEd25519: Uint8Array,
+  inviteeSigning: Uint8Array,
   inviteeWrapping: Uint8Array,
   inviteId: string,
   inviterGrantRef: string,
@@ -144,7 +144,7 @@ export function admissionPayload(
     encoder.encode(groupId),
     encoder.encode(inviterUUID),
     encoder.encode(inviteeUUID),
-    inviteeEd25519,
+    inviteeSigning,
     inviteeWrapping,
     encoder.encode(inviteId),
     encoder.encode(inviterGrantRef),
@@ -155,7 +155,7 @@ export function admissionPayload(
 
 /**
  * Builds the bytes the admin who removes a member from a Rotating group signs
- * (under ed25519.SigningContext.RotationStart) when they start the rotation
+ * (under SigningContext.RotationStart) when they start the rotation
  * (#178). Binds the group, the remover, the removed subject and the
  * generation rotated to. Must match internal/crypto/group.go's
  * RotationStartPayload byte for byte, and never change once a real rotation
@@ -183,7 +183,7 @@ export function rotationStartPayload(
 export type RekeyReason = 'self' | 'approval'
 
 /**
- * Builds the bytes an admin signs (under ed25519.SigningContext.RotationRekey)
+ * Builds the bytes an admin signs (under SigningContext.RotationRekey)
  * when they start a rotation that removes no one: the group, the admin, the
  * member whose entry it re-keys (the admin for 'self'), the generation rotated
  * to and the reason. Must match internal/crypto/group.go's RotationRekeyPayload
@@ -210,7 +210,7 @@ export function rotationRekeyPayload(
 }
 
 /**
- * Builds the bytes a wrapper signs (under ed25519.SigningContext.WrapRecord) when
+ * Builds the bytes a wrapper signs (under SigningContext.WrapRecord) when
  * they set a member's group-key entry (#280): the group, the wrapper, the member
  * (the wrapper for 'self'), the generation the entry was wrapped at, the member's
  * KeyEpoch it was wrapped to, the reason and the UTC day. Must match
@@ -242,7 +242,7 @@ export function wrapRecordPayload(
 }
 
 /**
- * Builds the bytes an admin signs (under ed25519.SigningContext.SuccessorDesignation)
+ * Builds the bytes an admin signs (under SigningContext.SuccessorDesignation)
  * to name the member who takes over if they go inactive (#161). An empty
  * successorUUID is the revocation form. designationSortKey is the row's own
  * address (DESIGNATION#<admin uuid>#<YYYY-MM-DD>#<rand>), adminGrantRef the
@@ -277,7 +277,7 @@ export function successorDesignationPayload(
 
 /**
  * Builds the bytes a designated successor signs (under
- * ed25519.SigningContext.SuccessorClaim) to claim the admin role (#161). The
+ * SigningContext.SuccessorClaim) to claim the admin role (#161). The
  * role is not in the payload: a designation can only confer admin, and the
  * verifier requires that of any row that cites one. Must match
  * internal/crypto/group.go's SuccessorClaimPayload byte for byte.

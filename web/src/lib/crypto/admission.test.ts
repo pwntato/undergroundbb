@@ -1,5 +1,5 @@
 // Adversarial tests for verifyAdmission (#178). Fixtures are signed with real
-// Ed25519 keys through the same payload functions the app uses, over a real
+// composite signing keys through the same payload functions the app uses, over a real
 // verified grant chain, so a rejection is the verifier's decision and not a
 // malformed fixture. Each test names the rule it pins.
 
@@ -153,7 +153,7 @@ function admission(w: World, o: Admit = {}): AdmissionRecord {
     inviteeUserId: MEMBER,
     inviterUserId: inviter,
     inviteId,
-    inviteeEd25519PublicKey: b64(ed),
+    inviteeSigningPublicKey: b64(ed),
     inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
@@ -288,7 +288,7 @@ describe('verifyAdmission: the record must be about this member', () => {
     rejected(check(w, record), /signing key/)
     // Keys swapped in after signing: served keys match, the signature does not.
     const tampered = { ...admission(w, { signedKeys: { ed: testSigningKey().publicKey } }) }
-    const forged: AdmissionRecord = { ...tampered, inviteeEd25519PublicKey: b64(w.memberSigning) }
+    const forged: AdmissionRecord = { ...tampered, inviteeSigningPublicKey: b64(w.memberSigning) }
     rejected(check(w, forged), /signature/)
   })
 
@@ -313,7 +313,7 @@ describe('verifyAdmission: the record must be about this member', () => {
   })
 
   it.each([
-    ['inviteeEd25519PublicKey', 'AAAA'],
+    ['inviteeSigningPublicKey', 'AAAA'],
     ['inviteeWrappingPublicKey', '!!!'],
     ['signature', ''],
     ['day', '2026-13-40'],

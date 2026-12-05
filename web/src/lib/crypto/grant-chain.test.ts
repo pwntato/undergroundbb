@@ -1,5 +1,5 @@
 // Adversarial tests for verifyGrantChain / checkMemberRole. Every fixture is
-// signed with real Ed25519 keys through the same sign/payload functions the
+// signed with real composite signing keys through the same sign/payload functions the
 // app uses, so a rejection here is the verifier's decision, not a malformed
 // fixture. The mutation notes on each test say which rule it pins.
 
@@ -196,7 +196,11 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
       creatorUserId: EVE,
       creatorSigningPublicKey: b64(evil.publicKey),
       trustAnchorSignature: b64(
-        compositeSign(evil, SigningContext.TrustAnchor, trustAnchorPayload(EVE, evil.publicKey, GROUP)),
+        compositeSign(
+          evil,
+          SigningContext.TrustAnchor,
+          trustAnchorPayload(EVE, evil.publicKey, GROUP),
+        ),
       ),
       rootGrantSortKey: rootSk,
     }
@@ -232,7 +236,11 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
       creatorUserId: CREATOR,
       creatorSigningPublicKey: b64(evil.publicKey),
       trustAnchorSignature: b64(
-        compositeSign(evil, SigningContext.TrustAnchor, trustAnchorPayload(CREATOR, evil.publicKey, GROUP)),
+        compositeSign(
+          evil,
+          SigningContext.TrustAnchor,
+          trustAnchorPayload(CREATOR, evil.publicKey, GROUP),
+        ),
       ),
       rootGrantSortKey: w.root.sortKey,
     }

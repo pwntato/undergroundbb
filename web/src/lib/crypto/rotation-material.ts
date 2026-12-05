@@ -171,11 +171,7 @@ export async function signKeyRotation(
   )
   // Both signatures are composite (#406): the server checks both halves of each.
   const oldSignature = compositeSign(keys.signingKey, SigningContext.KeyRotation, payload)
-  const newSignature = compositeSign(
-    pending.signingKey,
-    SigningContext.KeyRotation,
-    payload,
-  )
+  const newSignature = compositeSign(pending.signingKey, SigningContext.KeyRotation, payload)
 
   const bundle = encodeKeyBundle({
     signingSeed: pending.signingKey.seed,

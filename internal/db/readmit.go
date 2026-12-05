@@ -17,9 +17,9 @@ import (
 type ReadmitMemberInput struct {
 	GroupID       string
 	SubjectUserID string
-	// SubjectEd25519, SubjectWrappingPublicKey are the member's keys as the caller signed
+	// SubjectSigningPublicKey, SubjectWrappingPublicKey are the member's keys as the caller signed
 	// them (the handler read them from the member's PROFILE).
-	SubjectEd25519           []byte
+	SubjectSigningPublicKey           []byte
 	SubjectWrappingPublicKey []byte
 	CallerUserID             string
 	// CallerGeneration is the caller's own entry-point generation, which the
@@ -66,7 +66,7 @@ func (c *Client) ReadmitMember(ctx context.Context, in ReadmitMemberInput) error
 		InviteeUserID:            in.SubjectUserID,
 		InviterUserID:            in.CallerUserID,
 		InviteID:                 in.InviteID,
-		InviteeEd25519PublicKey:  in.SubjectEd25519,
+		InviteeSigningPublicKey:  in.SubjectSigningPublicKey,
 		InviteeWrappingPublicKey: in.SubjectWrappingPublicKey,
 		InviterGrantRef:          in.CallerGrantRef,
 		Day:                      in.Day,

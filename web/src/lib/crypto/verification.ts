@@ -129,7 +129,8 @@ export function evaluateVerification(input: EvaluateVerificationInput): Verifica
     record.fingerprint,
     record.signedDay,
   )
-  if (!compositeVerify(signer, SigningContext.Verification, payload, signature)) return 'bad-signature'
+  if (!compositeVerify(signer, SigningContext.Verification, payload, signature))
+    return 'bad-signature'
 
   if (servedFingerprint === null || servedFingerprint !== record.fingerprint) return 'changed'
   return 'verified'

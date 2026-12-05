@@ -377,11 +377,7 @@ export async function signGroupCreation(
   // than picking one after the fact.
   const rootGrantSortKey = generateGrantSortKey(keys.userId)
   const grantPayload = roleGrantPayload(groupId, keys.userId, 'admin', rootGrantSortKey, '')
-  const rootGrantSignature = compositeSign(
-    keys.signingKey,
-    SigningContext.RoleGrant,
-    grantPayload,
-  )
+  const rootGrantSignature = compositeSign(keys.signingKey, SigningContext.RoleGrant, grantPayload)
 
   const wrapAAD = memberWrapAAD(groupId, keys.userId, 0)
   const wrapped = await hybridWrap(keys.wrappingKey.publicKey, groupKey, wrapAAD)
@@ -399,7 +395,7 @@ export async function signGroupCreation(
 }
 
 /**
- * #37: signs a role grant for another member -- the grantor's own Ed25519
+ * #37: signs a role grant for another member -- the grantor's own composite
  * signature over crypto.RoleGrantPayload (Go)/roleGrantPayload (TS), the
  * same payload and context signGroupCreation uses for the root grant, with
  * the grantor's own CURRENT grant (grantorGrantRef) as its predecessor so
@@ -423,7 +419,7 @@ export function signRoleGrant(
 }
 
 /**
- * #161: signs a successor designation -- the admin's own Ed25519 signature over
+ * #161: signs a successor designation -- the admin's own composite signature over
  * successorDesignationPayload under SigningContext.SuccessorDesignation. An
  * empty successorUserId is the revocation form. adminGrantRef is the admin's
  * own CURRENT grant (GroupDetail.myGrantSortKey). The row's sort key is
@@ -446,11 +442,7 @@ export function signSuccessorDesignation(
     designationSortKey,
     adminGrantRef,
   )
-  const signature = compositeSign(
-    keys.signingKey,
-    SigningContext.SuccessorDesignation,
-    payload,
-  )
+  const signature = compositeSign(keys.signingKey, SigningContext.SuccessorDesignation, payload)
   return { designationSortKey, signature: bytesToBase64(signature) }
 }
 
@@ -589,7 +581,7 @@ export function ownFingerprint(keys: LiveKeys): string {
 
 /**
  * #38: signs step 1 of the invite handshake -- the inviter's own
- * Ed25519 signature over crypto.InviteCreationPayload (Go)/
+ * composite signature over crypto.InviteCreationPayload (Go)/
  * inviteCreationPayload (TS), binding the invite id, group id, the
  * inviter's own current signing public key, and the signed expiry. See
  * docs/DESIGN.md, "Invites -- the signed handshake," step 1.
@@ -640,11 +632,11 @@ export async function signInviteCreation(
 }
 
 /**
- * #39: signs step 2 of the invite handshake -- the invitee's own Ed25519
+ * #39: signs step 2 of the invite handshake -- the invitee's own composite
  * signature over crypto.InviteAcceptancePayload (Go)/inviteAcceptancePayload
  * (TS), binding the invite id and the invitee's own current signing/wrapping
  * public keys. See docs/DESIGN.md, "Invites -- the signed handshake," step
- * 2: "Verifies the inviter's signature, then signs {invite_id, ed25519_pub,
+ * 2: "Verifies the inviter's signature, then signs {invite_id, signing_pub,
  * wrapping_pub} with their own key."
  *
  * Verifying the inviter's own creation signature (the first half of step 2)
@@ -700,7 +692,7 @@ export async function signInviteAcceptance(
  * needs no signature change later. This function does NOT itself verify
  * AcceptanceSignature -- see worker.ts's own completeInvite handler for why
  * that verification happens in the caller, using data this function never
- * receives (the invitee's own signed Ed25519 public key, checked against
+ * receives (the invitee's own signed composite signing public key, checked against
  * AcceptanceSignature, is a separate value from invitedWrappingPublicKey,
  * which THIS function uses only to wrap to, never to verify anything).
  */
@@ -726,7 +718,7 @@ export async function completeInvite(
   ownWrappedGroupKey: HybridWrapped,
   ownGeneration: number,
   invitedUserId: string,
-  invitedEd25519PublicKey: Uint8Array,
+  invitedSigningPublicKey: Uint8Array,
   invitedWrappingPublicKey: Uint8Array,
   inviteMAC: Uint8Array,
   inviterGrantRef: string,
@@ -737,7 +729,7 @@ export async function completeInvite(
   admission: { inviterGrantRef: string; day: string; signature: string }
 }> {
   // The real fix for the gap plain Ed25519 verification leaves open (see
-  // deriveInviteMACKey's own doc comment): invitedEd25519PublicKey,
+  // deriveInviteMACKey's own doc comment): invitedSigningPublicKey,
   // invitedWrappingPublicKey and the acceptance signature all arrive in the
   // same server response, which a malicious server fully controls -- it
   // can mint its own keypair, self-sign, and pass runCompleteInvites.ts's
@@ -753,7 +745,7 @@ export async function completeInvite(
   const macKey = deriveInviteMACKey(keys.signingKey.seed, inviteId)
   const payload = inviteAcceptancePayload(
     inviteId,
-    invitedEd25519PublicKey,
+    invitedSigningPublicKey,
     invitedWrappingPublicKey,
   )
   if (!verifyInviteMAC(macKey, payload, inviteMAC)) {
@@ -778,7 +770,7 @@ export async function completeInvite(
       groupId,
       keys.userId,
       invitedUserId,
-      invitedEd25519PublicKey,
+      invitedSigningPublicKey,
       invitedWrappingPublicKey,
       inviteId,
       inviterGrantRef,
@@ -831,7 +823,7 @@ export function signReadmission(
   keys: LiveKeys,
   groupId: string,
   subjectUserId: string,
-  subjectEd25519PublicKey: Uint8Array,
+  subjectSigningPublicKey: Uint8Array,
   subjectWrappingPublicKey: Uint8Array,
   inviteId: string,
   inviterGrantRef: string,
@@ -845,7 +837,7 @@ export function signReadmission(
       groupId,
       keys.userId,
       subjectUserId,
-      subjectEd25519PublicKey,
+      subjectSigningPublicKey,
       subjectWrappingPublicKey,
       inviteId,
       inviterGrantRef,

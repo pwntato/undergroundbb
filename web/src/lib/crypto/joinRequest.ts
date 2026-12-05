@@ -18,7 +18,7 @@ export function joinRequestPayload(
   requestId: string,
   groupId: string,
   requesterUserId: string,
-  requesterEd25519PublicKey: Uint8Array,
+  requesterSigningPublicKey: Uint8Array,
   requesterWrappingPublicKey: Uint8Array,
 ): Uint8Array {
   const encoder = new TextEncoder()
@@ -26,7 +26,7 @@ export function joinRequestPayload(
     encoder.encode(requestId),
     encoder.encode(groupId),
     encoder.encode(requesterUserId),
-    requesterEd25519PublicKey,
+    requesterSigningPublicKey,
     requesterWrappingPublicKey,
   ])
 }

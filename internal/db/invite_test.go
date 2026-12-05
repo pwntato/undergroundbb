@@ -141,7 +141,7 @@ func testAcceptInviteInput(inviteID, invitedUserID string) AcceptInviteInput {
 	return AcceptInviteInput{
 		InviteID:                 inviteID,
 		InvitedUserID:            invitedUserID,
-		InvitedEd25519PublicKey:  make([]byte, 32),
+		InvitedSigningPublicKey:  make([]byte, 32),
 		InvitedWrappingPublicKey: make([]byte, 32),
 		AcceptanceSignature:      []byte("acceptance-signature"),
 		InviteMAC:                []byte("invite-mac-32-bytes-of-filler!!"),

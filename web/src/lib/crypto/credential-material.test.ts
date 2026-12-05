@@ -83,10 +83,7 @@ import { normalizeRecoveryCode } from './recovery-code.js'
 import { evaluatePin } from './pin.js'
 import { signedPayload } from './payload.js'
 import { decodePost, encodePost } from './post.js'
-import {
-  compositeVerify,
-  compositeSign,
-} from './composite.js'
+import { compositeVerify, compositeSign } from './composite.js'
 import {
   generateXWingKey,
   hybridUnwrap,
@@ -2049,10 +2046,8 @@ describe('invite handshake round trip', () => {
     const sig = base64ToBytes(signature)
     const payloadFor = (rid: string, gid: string, uid: string, wrap: Uint8Array) =>
       joinRequestPayload(rid, gid, uid, requester.signingKey.publicKey, wrap)
-    const verifies = (
-      payload: Uint8Array,
-      ctx: SigningContext = SigningContext.JoinRequest,
-    ) => compositeVerify(requester.signingKey.publicKey, ctx, payload, sig)
+    const verifies = (payload: Uint8Array, ctx: SigningContext = SigningContext.JoinRequest) =>
+      compositeVerify(requester.signingKey.publicKey, ctx, payload, sig)
 
     const wrap = requester.wrappingKey.publicKey
     expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap))).toBe(true)
@@ -2065,9 +2060,9 @@ describe('invite handshake round trip', () => {
     expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, other.wrappingKey.publicKey))).toBe(
       false,
     )
-    expect(
-      verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap), SigningContext.Invite),
-    ).toBe(false)
+    expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap), SigningContext.Invite)).toBe(
+      false,
+    )
   })
 
   it('refuses to complete when inviteMAC does not verify (a malicious server substituting its own keypair)', async () => {
@@ -2095,13 +2090,9 @@ describe('invite handshake round trip', () => {
       forgedSigningKey.publicKey,
       forgedWrappingKey.publicKey,
     )
-    const forgedSignature = compositeSign(
-      forgedSigningKey,
-      SigningContext.Invite,
-      forgedPayload,
-    )
+    const forgedSignature = compositeSign(forgedSigningKey, SigningContext.Invite, forgedPayload)
     // The forged signature DOES verify -- proving this scenario would slip
-    // straight past runCompleteInvites.ts's own Ed25519 check with no MAC
+    // straight past runCompleteInvites.ts's own composite check with no MAC
     // involved at all.
     expect(
       compositeVerify(

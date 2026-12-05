@@ -208,7 +208,9 @@ function rekeyMarker(
   )
   return {
     ...base,
-    startSignature: b64(compositeSign(o.signer ?? me, o.context ?? SigningContext.RotationRekey, payload)),
+    startSignature: b64(
+      compositeSign(o.signer ?? me, o.context ?? SigningContext.RotationRekey, payload),
+    ),
   }
 }
 
@@ -300,7 +302,7 @@ function admissionOf(
     inviteeUserId: p.id,
     inviterUserId: inviter,
     inviteId,
-    inviteeEd25519PublicKey: b64(ed),
+    inviteeSigningPublicKey: b64(ed),
     inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
@@ -356,7 +358,11 @@ class Fake {
       grantedRole: 'admin',
       grantorUserId: ME,
       signature: b64(
-        compositeSign(me, SigningContext.RoleGrant, roleGrantPayload(GROUP, ME, 'admin', ROOT_REF, '')),
+        compositeSign(
+          me,
+          SigningContext.RoleGrant,
+          roleGrantPayload(GROUP, ME, 'admin', ROOT_REF, ''),
+        ),
       ),
     },
   ]
@@ -2399,7 +2405,7 @@ describe('re-admitting a member', () => {
           req.groupId,
           req.userId,
           req.subjectUserId,
-          base64ToBytes(req.subjectEd25519PublicKey),
+          base64ToBytes(req.subjectSigningPublicKey),
           base64ToBytes(req.subjectWrappingPublicKey),
           req.inviteId,
           req.inviterGrantRef,
@@ -2422,7 +2428,7 @@ describe('re-admitting a member', () => {
           inviteeUserId: userId,
           inviterUserId: ME,
           inviteId: body.inviteId,
-          inviteeEd25519PublicKey: b64(m.signing.publicKey),
+          inviteeSigningPublicKey: b64(m.signing.publicKey),
           inviteeWrappingPublicKey: b64(m.wrapping),
           inviterGrantRef: body.inviterGrantRef,
           day: body.day,
@@ -2476,7 +2482,7 @@ describe('re-admitting a member', () => {
         userId: ME,
         groupId: GROUP,
         subjectUserId: x.id,
-        subjectEd25519PublicKey: b64(x.signing.publicKey),
+        subjectSigningPublicKey: b64(x.signing.publicKey),
         subjectWrappingPublicKey: b64(x.wrapping),
         inviteId: INVITE,
         inviterGrantRef: ROOT_REF,

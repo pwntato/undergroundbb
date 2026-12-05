@@ -129,10 +129,9 @@ export function isValidCompositePublicKey(publicKey: Uint8Array): boolean {
  * signature whose R or public key carries a small-order component, which
  * Go's crypto/ed25519 may refuse (only the key's owner can make one). Strict (RFC 8032) mode makes noble refuse
  * non-canonical R and key encodings, as Go does. Honest signatures verify
- * the same on both sides, and the server is the stricter one. Where the
- * server verifies a record before storing it (posts and comments do), a
- * record that reaches a browser has already passed Go's check; #407 keeps
- * that true for every signed record.
+ * the same on both sides, and the server is the stricter one. The server
+ * verifies every signed record before storing it (#407), so a record that
+ * reaches a browser has already passed Go's check.
  */
 export function compositeVerify(
   publicKey: Uint8Array,
