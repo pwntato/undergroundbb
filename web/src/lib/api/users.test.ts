@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { USER_BATCH_SIZE, getUsers, type UserProjection } from './users'
+import { USER_BATCH_SIZE, getUsers, getUsersBatch, type UserProjection } from './users'
 
 const user = (userId: string): UserProjection => ({
   userId,
@@ -118,5 +118,65 @@ describe('getUsers', () => {
     vi.stubGlobal('fetch', fetchMock)
     expect((await getUsers([])).size).toBe(0)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+// #407: the batch read serves only a user's most recent superseded keys (8);
+// getUsers completes a cut-short list from the single read.
+describe('getUsers key histories', () => {
+  const key = (i: number) => ({ publicKey: `k${i}`, from: `f${i}`, until: `u${i}` })
+  const rotated = (userId: string, epoch: number, served: number): UserProjection => ({
+    ...user(userId),
+    keyEpoch: epoch,
+    supersededSigningKeys: Array.from({ length: served }, (_, i) => key(epoch - served + i)),
+  })
+  const full = (userId: string, epoch: number) => ({
+    ...rotated(userId, epoch, epoch),
+    keyChanges: [],
+  })
+
+  it('replaces a cut-short list with the single read, and leaves a whole one alone', async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/users:batch') {
+        return Promise.resolve(response(200, { users: [rotated('a', 64, 8), rotated('b', 3, 3)] }))
+      }
+      expect(url).toBe('/api/users/a')
+      return Promise.resolve(response(200, full('a', 64)))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const got = await getUsers(['a', 'b'])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(got.get('a')?.supersededSigningKeys).toHaveLength(64)
+    expect(got.get('a')?.supersededSigningKeys[0]).toEqual(key(0))
+    expect(got.get('a')).not.toHaveProperty('keyChanges')
+    expect(got.get('b')?.supersededSigningKeys).toHaveLength(3)
+  })
+
+  it('leaves a user out, and reports why, when the single read fails or is still short', async () => {
+    for (const detail of [
+      response(503, { error: 'busy' }),
+      response(200, { ...rotated('a', 64, 8), keyChanges: [] }),
+    ]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          Promise.resolve(
+            url === '/api/users:batch' ? response(200, { users: [rotated('a', 64, 8)] }) : detail,
+          ),
+        ),
+      )
+      const errors: unknown[] = []
+      const got = await getUsers(['a'], (e) => errors.push(e))
+      expect(got.has('a')).toBe(false)
+      expect(errors).toHaveLength(1)
+    }
+  })
+
+  it('getUsersBatch serves the batch as is, for name lookups', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(200, { users: [rotated('a', 64, 8)] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const got = await getUsersBatch(['a'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(got.get('a')?.supersededSigningKeys).toHaveLength(8)
   })
 })
