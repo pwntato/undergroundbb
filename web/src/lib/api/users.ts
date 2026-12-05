@@ -81,6 +81,9 @@ async function postBatch(chunk: readonly string[]): Promise<{ users?: readonly U
   return (await readJSON(res)) as { users?: readonly UserProjection[] }
 }
 
+/** Single reads getUsers runs at once to complete truncated key histories. */
+export const DETAIL_COMPLETION_CONCURRENCY = 4
+
 /**
  * The projections of every readable user among `ids`, keyed by id, in as few
  * requests as the cap allows (a 1,000-member roster is 10, not 1,000). Never
@@ -103,8 +106,8 @@ export async function getUsers(
 ): Promise<ReadonlyMap<string, UserProjection>> {
   const found = await getUsersBatch(ids, onError)
   const out = new Map(found)
-  for (const [id, u] of found) {
-    if (!keyHistoryTruncated(u)) continue
+  const truncated = [...found].filter(([, u]) => keyHistoryTruncated(u)).map(([id]) => id)
+  const complete = async (id: string): Promise<void> => {
     try {
       const detail = await getUserDetail(id)
       if (detail.userId !== id || keyHistoryTruncated(detail))
@@ -117,6 +120,11 @@ export async function getUsers(
       out.delete(id)
       onError?.(err)
     }
+  }
+  // A few at a time: a roster of long-rotated users is otherwise N reads of up
+  // to ~1.3 MB each one after another, and all at once is N in flight.
+  for (let i = 0; i < truncated.length; i += DETAIL_COMPLETION_CONCURRENCY) {
+    await Promise.all(truncated.slice(i, i + DETAIL_COMPLETION_CONCURRENCY).map(complete))
   }
   return out
 }

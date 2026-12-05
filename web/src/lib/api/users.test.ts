@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { USER_BATCH_SIZE, getUsers, getUsersBatch, type UserProjection } from './users'
+import {
+  DETAIL_COMPLETION_CONCURRENCY,
+  USER_BATCH_SIZE,
+  getUsers,
+  getUsersBatch,
+  type UserProjection,
+} from './users'
 
 const user = (userId: string): UserProjection => ({
   userId,
@@ -170,6 +176,28 @@ describe('getUsers key histories', () => {
       expect(got.has('a')).toBe(false)
       expect(errors).toHaveLength(1)
     }
+  })
+
+  it('completes cut-short lists a few at a time, not one by one or all at once', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `u${i}`)
+    let inFlight = 0
+    let peak = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/users:batch') {
+        return response(200, { users: ids.map((id) => rotated(id, 64, 8)) })
+      }
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((r) => setTimeout(r, 1))
+      inFlight--
+      return response(200, full(decodeURIComponent(url.slice('/api/users/'.length)), 64))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const got = await getUsers(ids)
+    expect(fetchMock).toHaveBeenCalledTimes(1 + ids.length)
+    expect(peak).toBe(DETAIL_COMPLETION_CONCURRENCY)
+    expect(peak).toBeGreaterThan(1)
+    for (const id of ids) expect(got.get(id)?.supersededSigningKeys).toHaveLength(64)
   })
 
   it('getUsersBatch serves the batch as is, for name lookups', async () => {
