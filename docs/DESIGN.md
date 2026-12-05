@@ -26,7 +26,7 @@ Each user has two keypairs:
 
 | Key | Algorithm | Purpose |
 |---|---|---|
-| Signing key | Composite Ed25519 + ML-DSA-65 | Login challenge-response, key rotation, signing posts and role grants |
+| Signing key | Composite Ed25519 + ML-DSA-65 | Login challenge-response, key rotation, and every signed record (posts, comments, grants, pins and the rest) |
 | Wrapping key | X-Wing (ML-KEM-768 + X25519) | Wrapping and unwrapping group keys |
 
 Both private keys are encrypted with AES-256-GCM under a key derived from the user's password via
@@ -38,15 +38,16 @@ is refused) — see `internal/crypto/keybundle.go` (mirrored in `web/src/lib/cry
 the `key_bundle` test vector; the public keys are excluded since they already travel and are stored
 in plaintext elsewhere.
 
-**Interim half (#402, #406 until #407).** The account holds the full keys, and the server
-refuses any identity key that does not parse as one (`ParseCompositePublicKey`,
-`ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Login
-and key rotation sign with the full composite key; pins, verifications and fingerprints name or hash
-the full keys; every group-key wrap is a hybrid X-Wing wrap to the full key (#403). Every other
-signature, pins and verifications included, is still made and checked with the composite key's
-**Ed25519 half** (`VerifyRecord`, `verifyRecord`). The half comes from the same seed as the full
-key, so #407 switches those call sites without a new key. There is no migration: prod is wiped
-before this goes live (#408).
+**Every signature is composite (#402, #406, #407).** The account holds the full keys, and the
+server refuses any identity key that does not parse as one (`ParseCompositePublicKey`,
+`ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Every
+signature, from login and key rotation to posts, comments, grants, admissions, invites, pins,
+verifications, wrap records and rotation markers, is made and checked with the full composite key
+(`CompositeSign` and `CompositeVerify`, `compositeSign` and `compositeVerify` in the client). Nothing
+signs or verifies with the Ed25519 half alone, and the server checks every signed record before
+storing it. Pins, verifications and fingerprints name or hash the full keys, and every group-key
+wrap is a hybrid X-Wing wrap to the full key (#403). There is no migration: prod is wiped before
+this goes live (#408).
 
 **Post-quantum wrapping (#401, #403).** X25519 alone falls to a large quantum computer, and a
 wrap copied today could be opened then. So group keys are wrapped with **X-Wing**
@@ -67,7 +68,7 @@ sent wrap is `{kemCiphertext, nonce, ciphertext}` (`models.WrappedKey`); the ser
 that slot) is refused at the API. The client refuses to wrap to any served key that fails the
 X-Wing check, so an untrusted server cannot downgrade a member to a classical-only key.
 
-**Post-quantum signatures (#405, being built).** A large quantum computer could compute an Ed25519
+**Post-quantum signatures (#405).** A large quantum computer could compute an Ed25519
 private key from its public key and then sign as anyone. So signatures move to a **composite**: the
 same message signed by Ed25519 and by ML-DSA-65 (FIPS 204), both stored, both required, so a forger
 has to break both. A composite private key is a 32-byte seed; SHAKE256 expands it to the Ed25519 seed
@@ -87,8 +88,11 @@ runs one way only (Go refuses, the browser accepts), so the server is the strict
 records before storing them. `internal/crypto/composite.go` and
 `web/src/lib/crypto/composite.ts` match byte for byte through the `composite_signature` vectors,
 whose deterministic ML-DSA signatures come out the same from Go's `crypto/mldsa` and noble's
-`ml_dsa65`. #406 gives identities the key (above) and signs login and key rotation with it; #407
-moves every other signed record onto it.
+`ml_dsa65`. #406 gave identities the key (above) and signed login and key rotation with it; #407
+moved every other signed record onto it. A composite check costs an ML-DSA-65 verify on top of the
+Ed25519 one, so readers check post and comment signatures in the crypto worker, a page per call
+(`checkSignatures`, `web/src/lib/crypto/signature-check.ts`). A check that does not run shows as
+unchecked, never as valid.
 
 Groups have a symmetric **group key** (AES-256-GCM) that encrypts every post, comment, and reaction,
 and — for private groups — the group's name and description. Each member holds a copy of the group
@@ -439,7 +443,7 @@ gone. Reactions are unsigned, so what they show is only as trustworthy as the se
    rest of the placeholder response, so the response has the same shape either way (not a claim
    that the account's existence stays hidden; see THREAT_MODEL.md, Usernames).
 3. Client derives the key from the password with Argon2id, unwraps the private keys, and signs the
-   nonce with the Ed25519 key.
+   nonce with the composite signing key.
 4. Server **deletes the challenge item with a conditional write** and, only if that delete succeeds,
    verifies the signature against the stored public key and issues a session cookie.
 
@@ -533,7 +537,7 @@ there is no session store, so the server holds nothing to look up — carried in
 `Secure`, `SameSite=Lax` cookie. It names the user to the API and nothing more. The private keys
 stay in the browser's memory for the life of the tab and are never sent anywhere, so a stolen cookie
 yields ciphertext, group membership and metadata, but no plaintext and no key. Nor can it write
-convincingly: every post carries an Ed25519 signature the cookie cannot produce, so forged content
+convincingly: every post carries a composite signature the cookie cannot produce, so forged content
 from a stolen session fails verification in every reader's client. Session theft here is a genuinely
 smaller event than in an ordinary application.
 
@@ -610,7 +614,7 @@ because it is encrypted.
 What that does *not* mean is that everything is per-device local state. Per-user state that is not a
 private key **follows the user across devices**, because it is stored server-side and protected by a
 key the password reproduces: the preferences blob is sealed to a user-derived key, and key pins are
-**signed** with the user's Ed25519 key and stored under their own partition — deliberately, so a new
+**signed** with the user's signing key and stored under their own partition — deliberately, so a new
 device inherits what an existing one verified rather than re-TOFUing every counterparty from
 scratch. The distinction is that the server holds this state without being trusted with it.
 
@@ -697,7 +701,7 @@ owner of the uuid, and rotation changes the keys of an existing uuid, so an endp
 that user would accept anyone: any visitor could replace the keys of any username. The
 [Recovery](#recovery) section's answer stands: that account is permanently lost, and the person
 registers a new one and is invited back. What rotation requires instead is **live proof**: the
-request is signed by the user's *current* Ed25519 key, so the client must already hold the private
+request is signed by the user's *current* signing key, so the client must already hold the private
 keys unwrapped. That is true after a password login, after a recovery-code reset, and in a tab that
 is still signed in with a warm worker; it is not true after a page reload with no password (the keys
 live only in the worker), which is the "forgot the password, tab still open" case, and the answer
@@ -712,7 +716,7 @@ mode, and it assumes exposure (below).
 `POST /api/account/rotate-keys` needs a session **and** two signatures over one payload
 (`underground-bb:key-rotation:v1`: uuid, the current signing and wrapping public keys, the new
 ones, the UTC day, the current `KeyEpoch`, and a digest of the caller's pin and verification rows,
-see "What a key change looks like to others"): one by the **old** Ed25519 key, one by the **new**
+see "What a key change looks like to others"): one by the **old** signing key, one by the **new**
 one. The first proves the caller holds the keys being replaced. The second proves the caller holds
 the new private key, so nobody can register a public key they cannot use (or one lifted from
 another user). The server checks both, that the day is within the usual skew of its own clock, and
@@ -725,7 +729,7 @@ the account not being deleted, and the `KEYCHANGE#` put on the row not existing.
 digest is capped at 8192 entries (16 bytes each, which keeps the item well inside DynamoDB's 400 KiB):
 
 - `PROFILE`: the new public keys, the private keys re-wrapped under a **new password** the user
-  sets in the same flow, a fresh salt, the **old Ed25519 key appended to `SupersededSigningKeys`**
+  sets in the same flow, a fresh salt, the **old signing key appended to `SupersededSigningKeys`** (the row keeps the last eight; see "The signing key history")
   with its interval (it ends on the signed day: both bounds are day-start instants, so nothing
   stores when in the day the rotation happened, and the day of the rotation itself has both keys as
   candidates; the first retired key starts at the Unix epoch, since a user's creation time is not
@@ -1034,7 +1038,7 @@ remover's own entry) and a leave takeover (`rotation/takeover`). Three writes se
 `WrapEpoch` without one, and read as "no signed record": the creator's entry when a group is made,
 an invitee's entry when an invite completes (the inviter's signed admission is that record), and the
 ordinary re-wrap of members by the rotation job.
-The record is the wrapper's Ed25519 signature, under its own context `underground-bb:wrap-record:v1`,
+The record is the wrapper's composite signature, under its own context `underground-bb:wrap-record:v1`,
 over `WrapRecordPayload(group, wrapper, member, generation, keyEpoch, reason, day)`: the generation
 the entry was wrapped at, the member's `KeyEpoch` it was wrapped to (the value stored as `WrapEpoch`),
 the reason and the UTC day. The server fixes the reason from the endpoint (`approval` for the two that
@@ -1114,7 +1118,7 @@ rotation is still running or done (`rotation_in_progress` only comes back for a 
 higher). The approve UI treats that 400 as "maybe it already landed" and re-reads the roster instead of
 showing an error.
 
-#### The Ed25519 half and the key history
+#### The signing key history
 
 Replacing a signing key does not merely affect what the user signs next. It would invalidate every
 signature they have ever made, because the only public key a reader could fetch would be the new
@@ -1123,7 +1127,7 @@ one, and `GRANT#` items must stay verifiable back to the group creator *forever*
 never expire. A rotating creator would otherwise strand the root of every role chain in their group.
 There is no re-signing path, and rotation does not need one.
 
-So **superseded Ed25519 public keys are retained on the `PROFILE`, each with the interval it was
+So **superseded signing public keys are retained, each with the interval it was
 current for, and a signature is verified against the key that was current when the item was
 written**. (The write side is `rotate-keys` above; the read side, `keysOnDay` and the projection,
 already exists.) For posts and grants the day in the sort key gives that to the resolution required;
@@ -1141,8 +1145,18 @@ bad options: reject unverifiable posts and the user's history vanishes; show the
 "forged" becomes indistinguishable from "signed with a superseded key"; or stop verifying old items
 and the property is gone altogether.
 
-Retention is why this is affordable: the history holds public keys only, it grows by one entry per
-rotation, and rotations are rare by construction. The wrapping key needs no equivalent, because
+Retention is affordable because the history holds public keys only and grows by one entry per
+rotation, and rotations are rare by construction. A composite key is 1984 bytes, though, so the
+whole history does not live on the `PROFILE` row (#407). The `KEYCHANGE#` chain already holds every
+retired key with its day, so `GET /api/users/:id` rebuilds the full list from the chain
+(`SupersededKeysFromChain`), and the row keeps only the last eight (`RowSupersededKeys`), which is
+what `POST /api/users:batch` serves. After 64 rotations the row is about 20 KB and a 100-member
+batch about 2.6 MB, well under DynamoDB's 400 KB item limit and Lambda's 6 MB response limit
+(`TestSixtyFourRotationsFitTheRowAndTheBatch`). A batch entry with fewer superseded keys than its
+`keyEpoch` is cut short, and the client reads that user's full history through the single read
+before it checks anything against it (`keyHistoryTruncated` in `web/src/lib/api/users.ts`). The
+single read carries the whole history, so it reaches 6 MB at about 290 rotations, which the
+once-a-day rotation cooldown puts at least 290 days away. The wrapping key needs no equivalent, because
 nothing is ever verified against an old wrapping key.
 
 **A leaked superseded key must not be able to write.** The day in a signed item is chosen by its
@@ -1263,7 +1277,7 @@ including in another session on the same device.
 - **Group `META` anchors** record the creator's signing key at creation and are verified against the
   creator's history, so they keep verifying.
 - **Admissions** follow the `KEYCHANGE#` chain for the X-Wing key (the admission check, below under
-  "Roles and the chain of trust"); the Ed25519 rule already accepts superseded keys.
+  "Roles and the chain of trust"); the signature rule already accepts superseded keys.
 - **Pending invites** the user created stop working, because `k` comes from the old signing key
   (see the invite section). The flow revokes them first.
 - **`Open` groups** are the one place the user is told, at the point of rotation, that the old keys
@@ -1299,7 +1313,7 @@ person resolves it. The reasoning is that a key change is genuinely rare, so it 
 friction, while the operation it protects is common and must not train people to click through
 warnings.
 
-**Every pin is signed with the pinning user's own Ed25519 key, and an unsigned or badly-signed pin
+**Every pin is signed with the pinning user's own signing key, and an unsigned or badly-signed pin
 is not a pin.** This is the property the whole mechanism rests on, and it is not optional. `PIN#`
 is a row in the same table as everything else, so without a signature the hard-block compares a key
 the server just served against a pin the server also just served: an operator substituting a key
@@ -1314,7 +1328,7 @@ inherits what an existing one verified.** The alternative — pins as local brow
 every new login re-TOFUs every counterparty, and warnings that fire constantly are warnings nobody
 reads. This is state that follows the user rather than the browser, which is possible precisely
 because the signature makes server storage safe. One consequence follows and is worth stating here
-rather than rediscovering later: since a pin is signed by the pinning user's Ed25519 key, **rotating
+rather than rediscovering later: since a pin is signed by the pinning user's signing key, **rotating
 that keypair must not orphan that user's pin set**, exactly as it must not orphan their posts.
 
 **A pin carries the UTC day it was signed on, and is verified against the pinner's key for that day.**
@@ -1357,7 +1371,7 @@ that has nothing newer to compare with; only the pin-set manifest above would, s
 replay worse than they were, and does not fix them.
 
 **What a pin covers, and what counts as a match.** A pin signs the pinned user's current X-Wing wrapping key and
-their Ed25519 signing keys as a *set* (current plus every superseded key, order not significant), together with
+their composite signing keys as a *set* (current plus every superseded key, order not significant), together with
 both uuids and the pinner's own signing key. A served key set matches only if it is **exactly equal** to the pinned
 one. A set that merely *adds* a key is a mismatch, not an "extension": a server inventing a superseded key for
 someone looks identical, and that key would then verify backdated grants. A legitimate rotation is a different
@@ -1409,7 +1423,7 @@ ML-DSA or ML-KEM half alone changes the fingerprint. Each of those choices close
   invite link, at the cost of two comparisons instead of one when two people verify each other.
 
 **What "I verified them" is.** A verification is a signed record in the verifier's own partition,
-`USER#<verifier>` / `VERIFIED#<verified uuid>`, signed under the verifier's Ed25519 key
+`USER#<verifier>` / `VERIFIED#<verified uuid>`, signed under the verifier's signing key
 (`underground-bb:verification:v2`) over `{verifier uuid, verified uuid, verifier signing key,
 fingerprint, UTC day signed}`. A reader checks it against the verifier's key **for that day**, from
 their own served history, and a record signed under a superseded key counts only if the rotation's
@@ -1488,8 +1502,8 @@ An invite is a three-step handshake that prevents the server from substituting i
 invitee's:
 
 1. **Inviter creates.** Signs `{invite_id, group_id, inviter_pubkey, expires_at}`
-   with their Ed25519 key. This payload contains **no secrets** and is safe at rest. Also derives
-   `k = HKDF-SHA256(the Ed25519 half of the inviter's own long-term signing key, info = "underground-bb:invite-mac:v1" ||
+   with their signing key. This payload contains **no secrets** and is safe at rest. Also derives
+   `k = HKDF-SHA256(the inviter's own 32-byte composite signing seed, info = "underground-bb:invite-mac:v1" ||
    invite_id)` — nothing is stored, so `k` is re-derivable by the inviter's own client at step 3, on
    any future login, from `(seed, invite_id)` alone. `k` travels in the invite link's **URL
    fragment**, next to the fingerprint (see below) — browsers never transmit a URL fragment to any
@@ -1507,7 +1521,7 @@ invitee's:
 
 **Why step 2's signature alone is not enough, and what `invite_mac` actually closes.** Signing
 `{invite_id, signing_pub, wrapping_pub}` proves those two public keys are mutually consistent — that
-whoever signed this payload controls the matching Ed25519 private key — but every value step 3
+whoever signed this payload controls the matching signing private key — but every value step 3
 checks it against (`signing_pub`, `wrapping_pub`, and the signature itself) arrives in the **same**
 server response, which the server fully controls. A malicious or compromised server can mint its
 own fresh keypair, sign this payload itself, and serve that as if a real invitee had accepted; the
@@ -1519,10 +1533,10 @@ below describes for a forwarded link, but here the attacker does not even need a
 network position. `invite_mac` closes this because `k` is a secret the server never sees: a server
 that cannot compute `k` cannot produce a `invite_mac` that verifies, no matter what keypair it mints
 or signs with. This binds the acceptance to whoever holds the actual invite link, which is exactly
-the model the single-use rule already assumes but plain Ed25519 verification alone did not enforce.
+the model the single-use rule already assumes but signature verification alone did not enforce.
 
 **`k` is derived from the inviter's *current* signing seed, so key rotation between creation and
-completion permanently breaks the invite.** If the inviter's Ed25519 identity key is rotated after
+completion permanently breaks the invite.** If the inviter's signing key is rotated after
 creating an invite but before it completes, step 3 re-derives `k` from the NEW seed, `invite_mac` no
 longer verifies against a payload accepted under the OLD seed's `k`, and the invite fails permanently
 — not transiently, and not distinguishable client-side from a real substitution attempt, since both
@@ -1624,7 +1638,7 @@ Invite links carry the inviter's key fingerprint AND the per-invite MAC key `k` 
 fragment** (`#<fingerprint>.<k>`, base64url), which browsers never transmit. An invitee's client can
 therefore verify the inviter's key against a value the server never saw, and `k` is what the
 inviter's own client later checks `invite_mac` against at step 3 — see this section's own three-step
-description above for why that check, not the Ed25519 signature alone, is what actually proves step
+description above for why that check, not the signature alone, is what actually proves step
 2 was signed by the real link-holder.
 
 ### Visibility — private and public groups
@@ -1868,7 +1882,7 @@ Role changes are **signed by the granting admin**, so a client can verify a chai
 the group's creator without trusting the server. A server that fabricates a role cannot produce the
 signature to back it.
 
-**The chain's anchor is stored, not inferred.** `META` records the **creator's uuid and the Ed25519
+**The chain's anchor is stored, not inferred.** `META` records the **creator's uuid and the signing
 public key that was current at group creation**, and a walk terminates by checking that the root
 grant is self-signed by that key. Without a stored anchor the walk cannot terminate soundly, because
 both available answers are wrong: "no predecessor means this is the creator" lets a malicious
@@ -2333,7 +2347,7 @@ first sighting counts as trusted, as in the roster: the anchor pin is per-browse
 browser that has never seen this group the server can serve an invented creator, a chain that creator
 signed, and matching admissions, and the check passes. Failing closed on first sight would not help,
 because opening the members screen first takes the same pin. (5) **Key rotation (#62).** The
-invitee's Ed25519 key is matched against current and superseded keys, but the X-Wing key must equal the
+invitee's signing key is matched against current and superseded keys, but the X-Wing key must equal the
 current served wrapping key, so a member who rotates would be unadmitted in every group until
 re-invited. With rotation the check **follows the `KEYCHANGE#` chain**: an admission naming keys
 that a verified chain of rotations carries to the served ones is accepted. The chain proves the
@@ -2798,7 +2812,7 @@ saying so leak" is only half the decision.
 
 **The user item is mixed, not wholly encrypted.** `USER#<uuid>` / `PROFILE` necessarily holds
 plaintext the system reads: the username, the signing and X-Wing **public** keys other members need
-— including **superseded Ed25519 public keys with the intervals they were current for**, without
+— including **superseded signing public keys with the intervals they were current for**, without
 which no signature written before a rotation could ever be verified — the Argon2id salt, **the
 Argon2id parameters that salt was used with**, and the wrapped private keys. It also holds an **encrypted preferences blob** —
 theme and font choices — sealed under a key **derived by HKDF from the user's X-Wing wrapping seed**,
@@ -3688,7 +3702,7 @@ on the IP-keyed budget like any other. The WAF is on by default, but an operator
 
 Note what rate limiting is and is not protecting: Argon2id
 runs in the **client's** browser for login, so a login costs the server only a DynamoDB read and, on
-the second leg, one Ed25519 verification. An attacker hammering the *login* endpoint burns their own
+the second leg, one composite signature verification. An attacker hammering the *login* endpoint burns their own
 CPU, not the operator's.
 
 **This stopped being true of every Argon2id derivation in the system once #31's recovery endpoints
