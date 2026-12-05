@@ -1155,9 +1155,9 @@ batch about 2.6 MB, well under DynamoDB's 400 KB item limit and Lambda's 6 MB re
 (`TestSixtyFourRotationsFitTheRowAndTheBatch`). A batch entry with fewer superseded keys than its
 `keyEpoch` is cut short, and the client reads that user's full history through the single read
 before it checks anything against it (`keyHistoryTruncated` in `web/src/lib/api/users.ts`). The
-single read carries the whole history, so it reaches 6 MB at about 290 rotations, which the
-once-a-day rotation cooldown puts at least 290 days away. The wrapping key needs no equivalent, because
-nothing is ever verified against an old wrapping key.
+single read carries the whole history, so it reaches 6 MB at about 290 rotations: at least 290
+days at the default 24-hour rotation cooldown, or about 12 days at the 1-hour minimum. The
+wrapping key needs no equivalent, because nothing is ever verified against an old wrapping key.
 
 **A leaked superseded key must not be able to write.** The day in a signed item is chosen by its
 signer, so the holder of an old private key can sign a grant or comment dated inside the old
