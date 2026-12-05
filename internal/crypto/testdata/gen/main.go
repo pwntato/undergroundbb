@@ -497,6 +497,16 @@ type xwingWrapVector struct {
 	CiphertextHex   string `json:"ciphertext_hex"`
 }
 
+type compositeSignatureVector struct {
+	Name                string `json:"name"`
+	SeedHex             string `json:"seed_hex"`
+	PublicKeyHex        string `json:"public_key_hex"`
+	Context             string `json:"context"`
+	MessageHex          string `json:"message_hex"`
+	CompositeMessageHex string `json:"composite_message_hex"`
+	SignatureHex        string `json:"signature_hex"`
+}
+
 type vectorFile struct {
 	Version              int                          `json:"version"`
 	KDF                  []kdfVector                  `json:"kdf"`
@@ -506,6 +516,7 @@ type vectorFile struct {
 	SignedPayload        []signedPayloadVector        `json:"signed_payload"`
 	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
+	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -719,6 +730,37 @@ func main() {
 			AADHex:          hex.EncodeToString([]byte(tc.aad)),
 			NonceHex:        hex.EncodeToString(w.Nonce),
 			CiphertextHex:   hex.EncodeToString(w.Ciphertext),
+		})
+	}
+
+	// --- Composite Ed25519 + ML-DSA-65 signature (#405) ---
+	// The ML-DSA half is signed deterministically so the bytes are fixed;
+	// production signing is hedged. The web suite checks these against
+	// noble's ed25519 and ml_dsa65, independent implementations.
+	for _, tc := range []struct {
+		name, label string
+		ctx         crypto.SigningContext
+		message     []byte
+	}{
+		{"post", "composite-1", crypto.ContextPost, []byte("a post payload")},
+		{"login_challenge", "composite-2", crypto.ContextLoginChallenge, fixedSeed("composite-2-nonce")},
+	} {
+		k, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(tc.label + "-seed"))
+		if err != nil {
+			panic(err)
+		}
+		sig, err := crypto.CompositeSignDeterministic(k, tc.ctx, tc.message)
+		if err != nil {
+			panic(err)
+		}
+		out.CompositeSignature = append(out.CompositeSignature, compositeSignatureVector{
+			Name:                tc.name,
+			SeedHex:             hex.EncodeToString(k.Seed),
+			PublicKeyHex:        hex.EncodeToString(k.PublicKey),
+			Context:             string(tc.ctx),
+			MessageHex:          hex.EncodeToString(tc.message),
+			CompositeMessageHex: hex.EncodeToString(crypto.CompositeMessage(tc.ctx, tc.message)),
+			SignatureHex:        hex.EncodeToString(sig),
 		})
 	}
 

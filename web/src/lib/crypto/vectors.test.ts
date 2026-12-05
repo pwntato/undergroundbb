@@ -38,6 +38,12 @@ import { bytesToHex, hexToBytes } from './hex.js'
 import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
 import { hybridUnwrap, hybridWrapDeterministic, xwingKeyFromSeed } from './xwing.js'
 import {
+  compositeMessage,
+  compositeSigningKeyFromSeed,
+  compositeSignDeterministic,
+  compositeVerify,
+} from './composite.js'
+import {
   computeInviteMAC,
   deriveInviteMACKey,
   inviteAcceptancePayload,
@@ -126,6 +132,15 @@ interface VectorFile {
     aad_hex: string
     nonce_hex: string
     ciphertext_hex: string
+  }[]
+  composite_signature: {
+    name: string
+    seed_hex: string
+    public_key_hex: string
+    context: string
+    message_hex: string
+    composite_message_hex: string
+    signature_hex: string
   }[]
   genkey_chain: {
     name: string
@@ -560,6 +575,30 @@ describe('xwing_wrap vectors', () => {
 
       const unwrapped = await hybridUnwrap(key, wrapped, aad)
       expect(bytesToHex(unwrapped)).toBe(tc.plaintext_hex)
+    })
+  }
+})
+
+// Composite Ed25519 + ML-DSA-65 signatures (#405), made by Go with a
+// deterministic ML-DSA half. noble's ed25519 and ml_dsa65 are independent of
+// Go's, so matching the signature byte for byte pins both halves.
+describe('composite_signature vectors', () => {
+  it('has both cases', () => {
+    expect(vectors.composite_signature.length).toBeGreaterThanOrEqual(2)
+  })
+  for (const tc of vectors.composite_signature) {
+    it(tc.name, () => {
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
+      expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
+      const ctx = tc.context as ed25519.SigningContext
+      const message = hexToBytes(tc.message_hex)
+      expect(bytesToHex(compositeMessage(ctx, message))).toBe(tc.composite_message_hex)
+      expect(bytesToHex(compositeSignDeterministic(key, ctx, message))).toBe(tc.signature_hex)
+      const sig = hexToBytes(tc.signature_hex)
+      expect(compositeVerify(key.publicKey, ctx, message, sig)).toBe(true)
+      expect(compositeVerify(key.publicKey, ed25519.SigningContext.RoleGrant, message, sig)).toBe(
+        false,
+      )
     })
   }
 })

@@ -1,0 +1,174 @@
+package crypto
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"testing"
+)
+
+func mustCompositeKey(t *testing.T) *CompositeSigningKey {
+	t.Helper()
+	k, err := GenerateCompositeSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func TestCompositeSignVerify(t *testing.T) {
+	k := mustCompositeKey(t)
+	if len(k.PublicKey) != CompositePublicKeySize {
+		t.Fatalf("public key is %d bytes, want %d", len(k.PublicKey), CompositePublicKeySize)
+	}
+	msg := []byte("payload")
+	sig, err := CompositeSign(k, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sig) != CompositeSignatureSize {
+		t.Fatalf("signature is %d bytes, want %d", len(sig), CompositeSignatureSize)
+	}
+	if !CompositeVerify(k.PublicKey, ContextPost, msg, sig) {
+		t.Fatal("valid signature refused")
+	}
+
+	// Hedged: two signatures of the same message differ in the ML-DSA half
+	// (Ed25519 is deterministic, so that half repeats).
+	sig2, err := CompositeSign(k, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(sig[:ed25519.SignatureSize], sig2[:ed25519.SignatureSize]) {
+		t.Fatal("Ed25519 half should be deterministic")
+	}
+	if bytes.Equal(sig[ed25519.SignatureSize:], sig2[ed25519.SignatureSize:]) {
+		t.Fatal("ML-DSA half repeated: signing is not hedged")
+	}
+	if !CompositeVerify(k.PublicKey, ContextPost, msg, sig2) {
+		t.Fatal("second signature refused")
+	}
+}
+
+func TestCompositeVerifyRefuses(t *testing.T) {
+	k := mustCompositeKey(t)
+	other := mustCompositeKey(t)
+	msg := []byte("payload")
+	sig, err := CompositeSign(k, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSig, err := CompositeSign(other, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flip := func(b []byte, i int) []byte {
+		c := append([]byte(nil), b...)
+		c[i] ^= 1
+		return c
+	}
+	splice := func(edFrom, mlFrom []byte) []byte {
+		return append(append([]byte(nil), edFrom[:ed25519.SignatureSize]...), mlFrom[ed25519.SignatureSize:]...)
+	}
+
+	cases := map[string]struct {
+		pub, msg, sig []byte
+		ctx           SigningContext
+	}{
+		"wrong context":             {k.PublicKey, msg, sig, ContextComment},
+		"wrong message":             {k.PublicKey, []byte("other"), sig, ContextPost},
+		"wrong key":                 {other.PublicKey, msg, sig, ContextPost},
+		"flipped Ed25519 half":      {k.PublicKey, msg, flip(sig, 0), ContextPost},
+		"flipped ML-DSA half":       {k.PublicKey, msg, flip(sig, ed25519.SignatureSize+10), ContextPost},
+		"ML-DSA half from another":  {k.PublicKey, msg, splice(sig, otherSig), ContextPost},
+		"Ed25519 half from another": {k.PublicKey, msg, splice(otherSig, sig), ContextPost},
+		"short signature":           {k.PublicKey, msg, sig[:CompositeSignatureSize-1], ContextPost},
+		"Ed25519 signature only":    {k.PublicKey, msg, sig[:ed25519.SignatureSize], ContextPost},
+		"short public key":          {k.PublicKey[:CompositePublicKeySize-1], msg, sig, ContextPost},
+		"Ed25519 public key only":   {k.PublicKey[:ed25519.PublicKeySize], msg, sig, ContextPost},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if CompositeVerify(tc.pub, tc.ctx, tc.msg, tc.sig) {
+				t.Fatal("verified")
+			}
+		})
+	}
+}
+
+// TestCompositeNeedsBothHalves is the point of the composite: a forger who
+// can make one half (a quantum computer against Ed25519, or a flaw in ML-DSA)
+// still fails without the other. The forger here holds one half's real
+// private key and signs that half correctly; the other half is junk.
+func TestCompositeNeedsBothHalves(t *testing.T) {
+	k := mustCompositeKey(t)
+	msg := []byte("payload")
+	m := CompositeMessage(ContextPost, msg)
+
+	edOnly := append(ed25519.Sign(k.ed, m), make([]byte, CompositeSignatureSize-ed25519.SignatureSize)...)
+	if CompositeVerify(k.PublicKey, ContextPost, msg, edOnly) {
+		t.Fatal("a correct Ed25519 half alone verified")
+	}
+
+	mlSig, err := k.ml.Sign(nil, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mlOnly := append(make([]byte, ed25519.SignatureSize), mlSig...)
+	if CompositeVerify(k.PublicKey, ContextPost, msg, mlOnly) {
+		t.Fatal("a correct ML-DSA half alone verified")
+	}
+}
+
+// TestCompositeHalfIsNotALegacySignature checks the domain separation: the
+// Ed25519 half of a composite signature does not verify as an ordinary
+// Ed25519 signature (Verify) over the same context and message.
+func TestCompositeHalfIsNotALegacySignature(t *testing.T) {
+	k := mustCompositeKey(t)
+	msg := []byte("payload")
+	sig, err := CompositeSign(k, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edPub := ed25519.PublicKey(k.PublicKey[:ed25519.PublicKeySize])
+	if Verify(edPub, ContextPost, msg, sig[:ed25519.SignatureSize]) {
+		t.Fatal("the Ed25519 half verified as a plain signature")
+	}
+	if !ed25519.Verify(edPub, CompositeMessage(ContextPost, msg), sig[:ed25519.SignatureSize]) {
+		t.Fatal("the Ed25519 half should verify over the composite message")
+	}
+}
+
+func TestCompositeKeyFromSeed(t *testing.T) {
+	k := mustCompositeKey(t)
+	again, err := CompositeSigningKeyFromSeed(k.Seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again.PublicKey, k.PublicKey) {
+		t.Fatal("same seed gave a different public key")
+	}
+	for _, n := range []int{0, 31, 33, 64} {
+		if _, err := CompositeSigningKeyFromSeed(make([]byte, n)); err == nil {
+			t.Fatalf("accepted a %d-byte seed", n)
+		}
+	}
+}
+
+func TestParseCompositePublicKey(t *testing.T) {
+	k := mustCompositeKey(t)
+	if err := ParseCompositePublicKey(k.PublicKey); err != nil {
+		t.Fatalf("valid key refused: %v", err)
+	}
+	for name, b := range map[string][]byte{
+		"empty":                   nil,
+		"one byte short":          k.PublicKey[:CompositePublicKeySize-1],
+		"one byte long":           append(append([]byte(nil), k.PublicKey...), 0),
+		"Ed25519 public key only": k.PublicKey[:ed25519.PublicKeySize],
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := ParseCompositePublicKey(b); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
