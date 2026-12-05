@@ -44,7 +44,8 @@ why.
   `ParseCompositePublicKey` (Go) and `isValidCompositePublicKey` (web) must
   refuse: a real ML-DSA-65 half with an Ed25519 half that is a small-order
   point or not canonically encoded (review of #410).
-- `fingerprint`: `(Ed25519 pub, X25519 pub) -> fingerprint string`.
+- `fingerprint`: `(composite signing pub, X-Wing wrapping pub) -> fingerprint
+  string` (v2, #402/#406: the full keys, every half).
 - `credential_wrap`: `(user id, copy) -> AAD`, plus the AES-256-GCM
   ciphertext that AAD produces under a fixed key/nonce/plaintext — pinning
   `CredentialWrapAAD`'s exact encoding (`docs/DESIGN.md`'s "Wrapped private
@@ -52,7 +53,8 @@ why.
   from each other or from a future server-side reader. Two cases, same user
   id and key material, one per copy — proving the two encode to genuinely
   different AAD rather than colliding.
-- `key_bundle`: `(Ed25519 seed, X25519 private key) -> encoded bytes`,
+- `key_bundle`: `(composite signing seed, X-Wing wrapping seed) -> encoded
+  bytes` (version 2, #402/#406),
   pinning `EncodeKeyBundle`'s plaintext layout for the blob that gets wrapped
   under `WrappedPrivateKeys`/`RecoveryWrappedPrivateKeys` — a 1-byte version
   tag followed by each field length-prefixed, big-endian. This is the

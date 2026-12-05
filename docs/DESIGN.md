@@ -26,15 +26,27 @@ Each user has two keypairs:
 
 | Key | Algorithm | Purpose |
 |---|---|---|
-| Signing key | Ed25519 | Login challenge-response, signing posts and role grants |
-| Wrapping key | X25519 | Wrapping and unwrapping group keys (ECIES with HKDF) |
+| Signing key | Composite Ed25519 + ML-DSA-65 | Login challenge-response, key rotation, signing posts and role grants |
+| Wrapping key | X-Wing (ML-KEM-768 + X25519) | Wrapping and unwrapping group keys |
 
 Both private keys are encrypted with AES-256-GCM under a key derived from the user's password via
 **Argon2id**, and the resulting blob is stored on the server. The password itself is never
 transmitted, and neither is anything derived from it. The plaintext inside that blob is a versioned,
-length-prefixed encoding of the two private scalars only — see `internal/crypto/keybundle.go`
-(mirrored in `web/src/lib/crypto/keybundle.ts`) and the `key_bundle` test vector; the public keys are
-excluded since they already travel and are stored in plaintext elsewhere.
+length-prefixed encoding of the two 32-byte private seeds only (version 2: the composite signing
+seed, then the X-Wing wrapping seed; version 1, which held an Ed25519 seed and an X25519 private key,
+is refused) — see `internal/crypto/keybundle.go` (mirrored in `web/src/lib/crypto/keybundle.ts`) and
+the `key_bundle` test vector; the public keys are excluded since they already travel and are stored
+in plaintext elsewhere.
+
+**Interim halves (#402, #406 until #403, #407).** The account holds the full keys, and the server
+refuses any identity key that does not parse as one (`ParseCompositePublicKey`,
+`ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Login,
+key rotation, pins, verifications and fingerprints use the full keys. Every other record is still
+signed and checked with the composite key's **Ed25519 half** (`VerifyRecord`, `verifyRecord`), and
+group keys are still wrapped to the X-Wing key's **X25519 half** (`wrapToIdentity`, only after the
+whole served key passes the X-Wing check). Each half comes from the same seed as the full key, so
+#403 and #407 switch those call sites without a new key. There is no migration: prod is wiped before
+this goes live (#408).
 
 **Post-quantum wrapping (#401, being built).** X25519 alone falls to a large quantum computer, and a
 wrap copied today could be opened then. So group keys move to **X-Wing**
@@ -46,7 +58,7 @@ the same AAD rules. An X-Wing private key is a 32-byte seed that expands to both
 key is 1216 bytes and each wrap carries a 1120-byte KEM ciphertext. The web client uses
 `@noble/post-quantum`'s `ml_kem768_x25519` directly; `internal/crypto/xwing.go` is the Go side of the
 same bytes, checked against noble through the `xwing_wrap` vectors, and its key expansion against Go's own
-`crypto/hpke` X-Wing. Nothing calls it yet: #402 gives accounts the key, #403 switches
+`crypto/hpke` X-Wing. #402 gives accounts the key (above), #403 switches
 every wrap to it, and prod is wiped before it goes live (#408), so there is no X25519-only data to
 keep reading.
 
@@ -70,8 +82,8 @@ runs one way only (Go refuses, the browser accepts), so the server is the strict
 records before storing them. `internal/crypto/composite.go` and
 `web/src/lib/crypto/composite.ts` match byte for byte through the `composite_signature` vectors,
 whose deterministic ML-DSA signatures come out the same from Go's `crypto/mldsa` and noble's
-`ml_dsa65`. Nothing calls it yet: #406 gives identities the key and #407 moves every signed record
-onto it.
+`ml_dsa65`. #406 gives identities the key (above) and signs login and key rotation with it; #407
+moves every other signed record onto it.
 
 Groups have a symmetric **group key** (AES-256-GCM) that encrypts every post, comment, and reaction,
 and — for private groups — the group's name and description. Each member holds a copy of the group
@@ -714,8 +726,8 @@ digest is capped at 8192 entries (16 bytes each, which keeps the item well insid
   candidates; the first retired key starts at the Unix epoch, since a user's creation time is not
   stored, and each later one starts where the one before it ended), `KeyEpoch + 1`, `SessionGeneration + 1` (every other session,
   and any copied cookie, is signed out, exactly as a password change does), and the preferences
-  blob **re-sealed under the new X25519 key**. The sealing key is derived from the X25519 private
-  key, so the old blob would otherwise become unreadable; the client holds the old key and can do
+  blob **re-sealed under the new wrapping key**. The sealing key is derived from the X-Wing wrapping
+  seed, so the old blob would otherwise become unreadable; the client holds the old key and can do
   this. A rotation that did not would look like a theme that reset itself.
 - `RECOVERY`: the new keys wrapped under a **new recovery code**, which the flow makes the user
   store before it completes. The old code unwraps the old keys, which are now worth nothing, but
@@ -1247,7 +1259,7 @@ including in another session on the same device.
   creator's history, so they keep verifying.
 - **Admissions** follow the `KEYCHANGE#` chain for the X25519 key (the admission check, below under
   "Roles and the chain of trust"); the Ed25519 rule already accepts superseded keys.
-- **Pending invites** the user created stop working, because `k` comes from the old signing seed
+- **Pending invites** the user created stop working, because `k` comes from the old signing key
   (see the invite section). The flow revokes them first.
 - **`Open` groups** are the one place the user is told, at the point of rotation, that the old keys
   keep working as readers.
@@ -1369,15 +1381,17 @@ members' pins do **not** update by themselves; see "Other admins after an approv
 rotation section for how each of them resolves it. This delegates verification to whoever approved — a
 real trust decision, and the honest limit of what pinning gives you.
 
-**A fingerprint is SHA-256 over both of a user's current public keys — the Ed25519 signing key and
-the X25519 wrapping key — with a domain-separation prefix and a fixed field order, displayed as 60
-decimal digits in twelve groups of five.** Each of those choices closes a specific failure:
+**A fingerprint is SHA-256 over both of a user's current public keys — the full composite signing
+key (1984 bytes) and the full X-Wing wrapping key (1216 bytes) — with a domain-separation prefix
+(`underground-bb:fingerprint:v2`; v1 covered the Ed25519 and X25519 keys) and a fixed field order,
+displayed as 60 decimal digits in twelve groups of five.** Every half is covered, so swapping the
+ML-DSA or ML-KEM half alone changes the fingerprint. Each of those choices closes a specific failure:
 
-- **Both keys, not just the signing key.** The X25519 key is the one the substitution attacks
-  actually target: group keys get wrapped to it, so a fingerprint covering only Ed25519 would let an
+- **Both keys, not just the signing key.** The wrapping key is the one the substitution attacks
+  actually target: group keys get wrapped to it, so a fingerprint covering only the signing key would let an
   operator swap the wrapping key while the value two users compared still matched. Verification
   would pass and the attack would succeed.
-- **Current keys only — superseded Ed25519 keys are excluded.** Including them would change a
+- **Current keys only — superseded signing keys are excluded.** Including them would change a
   fingerprint on every rotation and break every verification a counterparty had already done. The
   cost is that two different key *sets* can share a fingerprint if they share current keys, which is
   the correct trade: what a person verifies is who they are talking to now.
@@ -1470,7 +1484,7 @@ invitee's:
 
 1. **Inviter creates.** Signs `{invite_id, group_id, inviter_pubkey, expires_at}`
    with their Ed25519 key. This payload contains **no secrets** and is safe at rest. Also derives
-   `k = HKDF-SHA256(inviter's own long-term Ed25519 seed, info = "underground-bb:invite-mac:v1" ||
+   `k = HKDF-SHA256(the Ed25519 half of the inviter's own long-term signing key, info = "underground-bb:invite-mac:v1" ||
    invite_id)` — nothing is stored, so `k` is re-derivable by the inviter's own client at step 3, on
    any future login, from `(seed, invite_id)` alone. `k` travels in the invite link's **URL
    fragment**, next to the fingerprint (see below) — browsers never transmit a URL fragment to any
@@ -2782,7 +2796,7 @@ plaintext the system reads: the username, the Ed25519 and X25519 **public** keys
 — including **superseded Ed25519 public keys with the intervals they were current for**, without
 which no signature written before a rotation could ever be verified — the Argon2id salt, **the
 Argon2id parameters that salt was used with**, and the wrapped private keys. It also holds an **encrypted preferences blob** —
-theme and font choices — sealed under a key **derived by HKDF from the user's X25519 private key**,
+theme and font choices — sealed under a key **derived by HKDF from the user's X-Wing wrapping seed**,
 so they do not become another identifying signal in a dump. That derivation is deliberate: the
 recovery code restores the same private keys, so preferences survive a password change and a
 recovery alike, with no second wrapped copy to keep in step. Deriving the key from the password
@@ -3562,7 +3576,7 @@ for the moments before the bundle runs.
 **The choice follows the user (#366)** in the encrypted preferences blob. `GET` and `PUT /api/account/preferences`
 store and serve the ciphertext (the server never opens it). The plaintext is versioned JSON,
 `{"v":1,"theme":"<id>","customThemes":[...]}`, sealed in the crypto worker (`sealPreferences`, `openPreferences`)
-with AES-256-GCM under `HKDF-SHA256(X25519 private key, info = "underground-bb:preferences:v1")` and the AAD
+with AES-256-GCM under `HKDF-SHA256(X-Wing wrapping seed, info = "underground-bb:preferences:v2")` and the AAD
 `USER#<uuid>:PREFERENCES`. The info string and AAD are pinned by a known-answer test: changing either makes every
 sealed blob unreadable. A write names the `KeyEpoch` it sealed for and is refused with 409 `key_epoch_stale` if a
 rotation landed since. The ciphertext cap is 32 KiB (five custom themes do not fit the 4 KiB blob cap), also for the
