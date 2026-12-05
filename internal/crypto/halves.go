@@ -37,7 +37,15 @@ func (k *CompositeSigningKey) Ed25519PrivateKey() ed25519.PrivateKey {
 // VerifyRecord checks an Ed25519 signature on a signed record against the
 // Ed25519 half of the signer's composite public key. #407 replaces its body
 // with CompositeVerify. Like Verify, it returns false for every failure.
+//
+// The whole key must pass ParseCompositePublicKey first, as in the client's
+// verifyRecord: a small-order Ed25519 half verifies a forged signature over
+// any message, and a key that ParseCompositePublicKey refuses must never
+// verify anything (review of #411).
 func VerifyRecord(compositePub []byte, ctx SigningContext, message, signature []byte) bool {
+	if ParseCompositePublicKey(compositePub) != nil {
+		return false
+	}
 	ed, ok := Ed25519Half(compositePub)
 	if !ok {
 		return false

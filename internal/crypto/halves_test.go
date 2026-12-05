@@ -38,6 +38,28 @@ func TestVerifyRecordUsesEd25519Half(t *testing.T) {
 	}
 }
 
+// TestVerifyRecordRefusesSmallOrderKey pins the review of #411: a composite
+// key whose Ed25519 half is the identity point is refused, although plain
+// Ed25519 accepts the forgery R = identity, S = 0 under it for any message.
+func TestVerifyRecordRefusesSmallOrderKey(t *testing.T) {
+	k, err := GenerateCompositeSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := bytes.Clone(k.PublicKey)
+	clear(bad[:32])
+	bad[0] = 1 // the identity point
+	forged := make([]byte, 64)
+	forged[0] = 1 // R = identity, S = 0
+	msg := []byte("anything at all")
+	if !Verify(bad[:32], ContextPost, msg, forged) {
+		t.Fatal("plain Ed25519 refused the forgery; the test no longer shows what it guards")
+	}
+	if VerifyRecord(bad, ContextPost, msg, forged) {
+		t.Fatal("VerifyRecord accepted a forgery under a small-order composite key")
+	}
+}
+
 // TestX25519HalfMatchesXWingKey pins that the X25519 key at the end of an
 // X-Wing public key is the public key of the X-Wing key's X25519 half, so an
 // interim X25519 wrap to X25519Half(pub) unwraps with X25519PrivateKey().
