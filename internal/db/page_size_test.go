@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -115,18 +114,18 @@ func TestListersPageOnPastTheQuerySizeLimit(t *testing.T) {
 			pk := tc.pk + id
 			t.Cleanup(func() { _ = c.sweepPartition(context.Background(), pk) })
 			var want []string
+			var batch []types.WriteRequest
 			for i := 0; i < rows; i++ {
 				sk := tc.sk(i)
 				want = append(want, sk)
-				if _, err := c.ddb.PutItem(ctx, &dynamodb.PutItemInput{
-					TableName: aws.String(c.table),
-					Item: map[string]types.AttributeValue{
-						"PK":  &types.AttributeValueMemberS{Value: pk},
-						"SK":  &types.AttributeValueMemberS{Value: sk},
-						"Pad": &types.AttributeValueMemberB{Value: make([]byte, pad)},
-					},
-				}); err != nil {
-					t.Fatal(err)
+				batch = append(batch, types.WriteRequest{PutRequest: &types.PutRequest{Item: map[string]types.AttributeValue{
+					"PK":  &types.AttributeValueMemberS{Value: pk},
+					"SK":  &types.AttributeValueMemberS{Value: sk},
+					"Pad": &types.AttributeValueMemberB{Value: make([]byte, pad)},
+				}}})
+				if len(batch) == 25 || i == rows-1 {
+					writeAll(t, c, batch)
+					batch = nil
 				}
 			}
 			var got []string
@@ -149,5 +148,23 @@ func TestListersPageOnPastTheQuerySizeLimit(t *testing.T) {
 				t.Fatalf("paged %d rows, want all %d in order", len(got), rows)
 			}
 		})
+	}
+}
+
+// writeAll sends one BatchWriteItem (at most 25 puts), resending whatever
+// DynamoDB hands back unprocessed.
+func writeAll(t *testing.T, c *Client, reqs []types.WriteRequest) {
+	t.Helper()
+	for tries := 0; len(reqs) > 0; tries++ {
+		if tries == 10 {
+			t.Fatalf("%d writes still unprocessed", len(reqs))
+		}
+		out, err := c.ddb.BatchWriteItem(context.Background(), &dynamodb.BatchWriteItemInput{
+			RequestItems: map[string][]types.WriteRequest{c.table: reqs},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqs = out.UnprocessedItems[c.table]
 	}
 }
