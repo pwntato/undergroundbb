@@ -58,6 +58,8 @@ func TestWrapBodiesFitTheirCaps(t *testing.T) {
 	ref := strings.Repeat("G", 256)
 	link := wrappedBlob{Nonce: b64(crypto.NonceSize), Ciphertext: b64(wrappedGroupKeyCiphertextSize)}
 	wr := wrapRecordFields{WrapSignature: sig, WrapDay: "2026-12-04"}
+	// A private group's encrypted name or description at its largest.
+	maxText := wrappedBlob{Nonce: b64(crypto.NonceSize), Ciphertext: b64(maxGroupCiphertextLen)}
 	adm := &admissionRequest{InviterGrantRef: ref, Day: "2026-12-04", Signature: sig}
 
 	rewrap := rewrapMembersRequest{Generation: math.MaxInt64}
@@ -83,6 +85,12 @@ func TestWrapBodiesFitTheirCaps(t *testing.T) {
 		{"complete invite", completeInviteRequest{WrappedGroupKey: fullWrap(), Generation: math.MaxInt64, Admission: adm}, maxCompleteInviteBodyBytes},
 		{"approve join request", approveJoinRequestRequest{RequestID: uuid, WrappedGroupKey: fullWrap(), Generation: math.MaxInt64, Admission: adm}, maxCompleteInviteBodyBytes},
 		{"create DM", createGroupRequest{GroupID: uuid, GroupKeyWrapped: fullWrap(), TrustAnchorSignature: sig, RootGrantSignature: sig, RootGrantSortKey: ref, DM: dm}, maxCreateGroupBodyBytes},
+		{"create private group", createGroupRequest{GroupID: uuid, GroupKeyWrapped: fullWrap(), TrustAnchorSignature: sig, RootGrantSignature: sig, RootGrantSortKey: ref,
+			NameCiphertext: maxText, DescriptionCiphertext: maxText}, maxCreateGroupBodyBytes},
+		{"self-wrap", selfWrapRequest{Generation: math.MaxInt64, WrappedKey: fullWrap(), wrapRecordFields: wr}, maxRewrapBodyBytes},
+		{"approve rewrap", approveRewrapRequest{Generation: math.MaxInt64, WrappedKey: fullWrap(), KeyEpoch: math.MaxUint64, wrapRecordFields: wr}, maxRewrapBodyBytes},
+		{"take over rotation", takeOverRotationRequest{Generation: math.MaxInt64, Link: link, WrappedKey: fullWrap(), StartSignature: sig, wrapRecordFields: wr}, maxRewrapBodyBytes},
+		{"self re-key", selfRekeyRequest{Generation: math.MaxInt64, Link: link, WrappedKey: fullWrap(), StartSignature: sig, wrapRecordFields: wr}, maxRewrapBodyBytes},
 	}
 	for _, tc := range cases {
 		b, err := json.Marshal(tc.body)
