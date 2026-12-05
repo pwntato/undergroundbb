@@ -50,6 +50,21 @@ same bytes, checked against noble through the `xwing_wrap` vectors, and its key 
 every wrap to it, and prod is wiped before it goes live (#408), so there is no X25519-only data to
 keep reading.
 
+**Post-quantum signatures (#405, being built).** A large quantum computer could compute an Ed25519
+private key from its public key and then sign as anyone. So signatures move to a **composite**: the
+same message signed by Ed25519 and by ML-DSA-65 (FIPS 204), both stored, both required, so a forger
+has to break both. A composite private key is a 32-byte seed; SHAKE256 expands it to the Ed25519 seed
+(first 32 bytes) and the ML-DSA-65 seed (last 32). The public key is 1984 bytes (32 + 1952) and a
+signature 3373 bytes (64 + 3309). Both halves sign `underground-bb:composite-sig:v1 || 0x00 ||
+context || 0x00 || message`, never the bare message and never the plain Ed25519 form, so neither
+half can be cut off and passed off as a signature somewhere else. The `SigningContext` labels are
+unchanged and travel inside that message. The ML-DSA half is hedged (fresh randomness in each
+signature); Ed25519 is deterministic. `internal/crypto/composite.go` and
+`web/src/lib/crypto/composite.ts` match byte for byte through the `composite_signature` vectors,
+whose deterministic ML-DSA signatures come out the same from Go's `crypto/mldsa` and noble's
+`ml_dsa65`. Nothing calls it yet: #406 gives identities the key and #407 moves every signed record
+onto it.
+
 Groups have a symmetric **group key** (AES-256-GCM) that encrypts every post, comment, and reaction,
 and — for private groups — the group's name and description. Each member holds a copy of the group
 key wrapped to their X25519 public key.

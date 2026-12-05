@@ -35,6 +35,11 @@ why.
   `encapsulate` takes. The web side checks these with noble's
   `ml_kem768_x25519`, an implementation independent of ours, so they pin
   X-Wing itself as well as our HKDF + AES-GCM wrap around it.
+- `composite_signature`: composite Ed25519 + ML-DSA-65 signature (#405)
+  `(seed, context, message) -> public key, signed message, signature`. The
+  ML-DSA half is signed deterministically so the bytes are fixed (production
+  signing is hedged). The web side signs the same message with noble's
+  `ed25519` and `ml_dsa65` and must get the same bytes.
 - `fingerprint`: `(Ed25519 pub, X25519 pub) -> fingerprint string`.
 - `credential_wrap`: `(user id, copy) -> AAD`, plus the AES-256-GCM
   ciphertext that AAD produces under a fixed key/nonce/plaintext — pinning
