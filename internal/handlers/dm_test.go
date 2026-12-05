@@ -206,6 +206,15 @@ func TestCreateDMRefusals(t *testing.T) {
 			s, _ := crypto.CompositeSign(f.sender.signKey, crypto.ContextAdmission, p)
 			r.DM.Admission.Signature = base64.StdEncoding.EncodeToString(s)
 		}, 400, "bad_signature"},
+		{"admission with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.DM.Admission.Signature = breakMLDSAHalf(t, r.DM.Admission.Signature)
+		}, 400, "bad_signature"},
+		{"trust anchor with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.TrustAnchorSignature = breakMLDSAHalf(t, r.TrustAnchorSignature)
+		}, 400, ""},
+		{"root grant with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.RootGrantSignature = breakMLDSAHalf(t, r.RootGrantSignature)
+		}, 400, ""},
 		{"admission signed by someone else", func(r *createGroupRequest) {
 			p := crypto.AdmissionPayload(r.GroupID, f.sender.userID, f.recipient.userID, f.recipient.signPub, f.recipient.wrapPub, r.DM.RequestID, r.RootGrantSortKey, r.DM.Admission.Day, 0)
 			s, _ := crypto.CompositeSign(stranger.signKey, crypto.ContextAdmission, p)

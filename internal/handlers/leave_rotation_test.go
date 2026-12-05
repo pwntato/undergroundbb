@@ -118,6 +118,8 @@ func TestLeaveRotatingGroupRejectsBadRotation(t *testing.T) {
 	namesSomeoneElse := leaveRotation(t, carol, gid, 1)
 	sig, _ := crypto.CompositeSign(carol.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, carol.userID, dave.userID, 1))
 	namesSomeoneElse.StartSignature = base64.StdEncoding.EncodeToString(sig)
+	brokenMLDSA := leaveRotation(t, carol, gid, 1)
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, brokenMLDSA.StartSignature)
 	notASignature := leaveRotation(t, carol, gid, 1)
 	notASignature.StartSignature = "!!!"
 
@@ -128,6 +130,7 @@ func TestLeaveRotatingGroupRejectsBadRotation(t *testing.T) {
 		code   string
 	}{
 		{"signed by another key", wrongSigner, 400, "bad_signature"},
+		{"ML-DSA half broken", brokenMLDSA, 400, "bad_signature"},
 		{"signature names someone else as removed", namesSomeoneElse, 400, "bad_signature"},
 		{"signature that is not a signature", notASignature, 400, "bad_signature"},
 		{"wrong generation", leaveRotation(t, carol, gid, 2), 400, "rotation_required"},

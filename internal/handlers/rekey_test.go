@@ -55,6 +55,8 @@ func TestSelfRekeyStartsARotationThatRemovesNoOneAndConsumesTheRow(t *testing.T)
 	approvalReason.StartSignature = base64.StdEncoding.EncodeToString(wrongReason)
 	wrongGen := ok
 	wrongGen.Generation = 2 // signed for 1, so only the generation check can refuse it
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 
 	for name, tc := range map[string]struct {
 		cookie *http.Cookie
@@ -65,6 +67,7 @@ func TestSelfRekeyStartsARotationThatRemovesNoOneAndConsumesTheRow(t *testing.T)
 		"unauthenticated":        {nil, ok, http.StatusUnauthorized, ""},
 		"removal-context sig":    {nextCookie, removalContext, http.StatusBadRequest, "bad_signature"},
 		"approval-reason sig":    {nextCookie, approvalReason, http.StatusBadRequest, "bad_signature"},
+		"ML-DSA half broken":     {nextCookie, brokenMLDSA, http.StatusBadRequest, "bad_signature"},
 		"wrong generation":       {nextCookie, wrongGen, http.StatusBadRequest, ""},
 		"signed by the old keys": {nextCookie, selfRekeyBody(t, owner, gid, 1), http.StatusBadRequest, "bad_signature"},
 	} {

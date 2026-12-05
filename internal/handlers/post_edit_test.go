@@ -136,6 +136,11 @@ func TestEditPostRefusesWhatItShould(t *testing.T) {
 		{"an admin who is not the author", cookie, otherPid, postEdit(t, otherPid, owner, today(), nonceOf(1), ctOf(1)), 403, ""},
 		{"a tombstone", cookie, gonePid, postEdit(t, gonePid, owner, today(), nonceOf(1), ctOf(1)), 409, `"post_gone"`},
 		{"signed by someone else", cookie, pid, postEdit(t, pid, other, today(), nonceOf(1), ctOf(1)), 400, `"bad_signature"`},
+		{"ML-DSA half broken", cookie, pid, func() editPostRequest {
+			r := postEdit(t, pid, owner, today(), nonceOf(1), ctOf(1))
+			r.Signature = breakMLDSAHalf(t, r.Signature)
+			return r
+		}(), 400, `"bad_signature"`},
 		{"signed for another post", cookie, pid, postEdit(t, otherPid, owner, today(), nonceOf(1), ctOf(1)), 400, `"bad_signature"`},
 		{"signed for another generation", cookie, pid, postEditAtGeneration(t, pid, owner, 1, today(), nonceOf(1), ctOf(1)), 409, `"generation_stale"`},
 		{"signed before the day the post was filed", cookie, pid, postEdit(t, pid, owner, dayBeforeFiled, nonceOf(1), ctOf(1)), 400, "signedDay: before the day the post was filed"},

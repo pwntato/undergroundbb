@@ -158,6 +158,11 @@ func TestCreateJoinRequestRefusals(t *testing.T) {
 			"other group":      signedJoinRequest(t, f.requester, newRequestID(t), id),
 			"other request id": {RequestID: id, Signature: signedJoinRequest(t, f.requester, f.groupID, newRequestID(t)).Signature},
 			"another user":     signedJoinRequest(t, other, f.groupID, id),
+			"ML-DSA half broken": func() createJoinRequestRequest {
+				r := signedJoinRequest(t, f.requester, f.groupID, id)
+				r.Signature = breakMLDSAHalf(t, r.Signature)
+				return r
+			}(),
 			// The right keys and request, signed over someone else's uuid: a signature for a different account.
 			"another user's uuid": {RequestID: id, Signature: func() string {
 				payload := crypto.JoinRequestPayload(id, f.groupID, other.userID, f.requester.signPub, f.requester.wrapPub)
@@ -543,6 +548,15 @@ func TestApproveJoinRequestRefusals(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || errCode(t, rec) != "admission_required" {
 			t.Errorf("%d %s, want 400 admission_required", rec.Code, rec.Body.String())
 		}
+	})
+	t.Run("an admission with its ML-DSA half broken", func(t *testing.T) {
+		body := approveBodyFor(t, f.h, f.admin, f.groupID, id, f.requester)
+		body.Admission.Signature = breakMLDSAHalf(t, body.Admission.Signature)
+		rec := doJSON(t, f.h, http.MethodPost, path, f.adminCookie, body)
+		if rec.Code != http.StatusBadRequest || errCode(t, rec) != "bad_signature" {
+			t.Errorf("%d %s, want 400 bad_signature", rec.Code, rec.Body.String())
+		}
+		assertStillPending(t)
 	})
 	t.Run("an admission signed for other keys than the ones requested", func(t *testing.T) {
 		other, _ := loggedInUser(t, f.h)

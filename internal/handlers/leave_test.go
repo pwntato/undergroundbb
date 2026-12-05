@@ -309,6 +309,13 @@ func TestLeaveGroupElevatedRejections(t *testing.T) {
 			t.Fatalf("%d %q %s", rec.Code, errCode(t, rec), rec.Body.String())
 		}
 	})
+	t.Run("ML-DSA half broken", func(t *testing.T) {
+		leave := signedLeave(t, owner, gid, ref)
+		leave.Signature = breakMLDSAHalf(t, leave.Signature)
+		if rec := doLeaveWith(t, h, ownerCookie, gid, &leave); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+	})
 	t.Run("signed by someone else", func(t *testing.T) {
 		leave := signedLeave(t, bob, gid, ref)
 		leave.GrantSortKey = testGrantSortKey(t, owner.userID, time.Now())

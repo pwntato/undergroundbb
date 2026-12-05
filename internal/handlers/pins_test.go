@@ -149,6 +149,11 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := doPutPin(t, h, cookie, bob.userID, tampered); rec.Code != http.StatusBadRequest {
 		t.Errorf("tampered wrapping key: %d, want 400", rec.Code)
 	}
+	brokenMLDSA := good
+	brokenMLDSA.Signature = breakMLDSAHalf(t, good.Signature)
+	if rec := doPutPin(t, h, cookie, bob.userID, brokenMLDSA); rec.Code != http.StatusBadRequest {
+		t.Errorf("ML-DSA half broken: %d, want 400", rec.Code)
+	}
 	other := newTestIdentity().sign
 	forged := signedPin(t, registeredUser{userID: alice.userID, signKey: other, signPub: other.PublicKey}, bob.userID, bob.wrapPub, bob.signPub)
 	if rec := doPutPin(t, h, cookie, bob.userID, forged); rec.Code != http.StatusConflict {

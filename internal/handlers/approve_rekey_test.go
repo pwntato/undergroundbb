@@ -68,10 +68,13 @@ func TestApproveRekeyStartsARotationAndWrapsTheApprovedMember(t *testing.T) {
 	staleEpoch := approveRekeyBody(t, owner, gid, carol.userID, 1, crypto.RekeyReasonApproval, 0)
 	badKey := ok
 	badKey.MemberWrappedKey.Nonce = "AA=="
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 
 	wantApproveRekey(t, doApproveRekey(t, h, nil, gid, carol.userID, ok), http.StatusUnauthorized, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, selfReason), http.StatusBadRequest, "bad_signature")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, otherMember), http.StatusBadRequest, "bad_signature")
+	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, brokenMLDSA), http.StatusBadRequest, "bad_signature")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, wrongGen), http.StatusBadRequest, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, badKey), http.StatusBadRequest, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, owner.userID, approveRekeyBody(t, owner, gid, owner.userID, 1, crypto.RekeyReasonApproval, 1)), http.StatusBadRequest, "")

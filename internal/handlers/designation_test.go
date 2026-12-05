@@ -189,6 +189,13 @@ func TestPutDesignationRejections(t *testing.T) {
 			t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 		}
 	})
+	t.Run("ML-DSA half broken", func(t *testing.T) {
+		req := signedDesignation(t, owner, gid, bob.userID, 90, ref)
+		req.Signature = breakMLDSAHalf(t, req.Signature)
+		if rec := doPutDesignation(t, h, ownerCookie, gid, req); rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+		}
+	})
 	t.Run("signed by someone else", func(t *testing.T) {
 		req := signedDesignation(t, bob, gid, bob.userID, 90, ref)
 		req.SuccessorUserID = bob.userID

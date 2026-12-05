@@ -330,6 +330,11 @@ func TestChangeRoleRejections(t *testing.T) {
 	}{
 		{"role differs from signed", ownerCookie, target.userID, r, 400},
 		{"signed by another key", ownerCookie, target.userID, forged, 400},
+		{"ML-DSA half broken", ownerCookie, target.userID, func() changeRoleRequest {
+			b := signedRoleRequest(t, owner, gid, target.userID, "ambassador", root)
+			b.Signature = breakMLDSAHalf(t, b.Signature)
+			return b
+		}(), 400},
 		{"stale grantorGrantRef", ownerCookie, target.userID, stale, 409},
 		{"grant key for other subject", ownerCookie, target.userID, wrongSubject, 400},
 		{"malformed signature", ownerCookie, target.userID, shortSig, 400},

@@ -508,6 +508,7 @@ func TestClaimDesignationBadInput(t *testing.T) {
 				crypto.SuccessorClaimPayload(w.gid, w.bob.userID, other, r.ClaimSortKey))
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 		}, 400, ""},
+		{"ML-DSA half broken", func(r *claimDesignationRequest) { r.Signature = breakMLDSAHalf(t, r.Signature) }, 400, ""},
 		{"signed by someone else", func(r *claimDesignationRequest) {
 			sig, _ := crypto.CompositeSign(w.owner.signKey, crypto.ContextSuccessorClaim,
 				crypto.SuccessorClaimPayload(w.gid, w.bob.userID, r.DesignationSortKey, r.ClaimSortKey))

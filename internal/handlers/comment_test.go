@@ -262,6 +262,11 @@ func TestCreateCommentRefusesWhatItShould(t *testing.T) {
 			return r
 		}(), http.StatusBadRequest, "bad_signature"},
 		{"signed by someone else", cookie, pid, signedComment(t, gid, owner, copts{signer: other}), http.StatusBadRequest, "bad_signature"},
+		{"ML-DSA half broken", cookie, pid, func() createCommentRequest {
+			r := signedComment(t, gid, owner, copts{})
+			r.Signature = breakMLDSAHalf(t, r.Signature)
+			return r
+		}(), http.StatusBadRequest, "bad_signature"},
 		{"wrong generation", cookie, pid, signedComment(t, gid, owner, copts{generation: 1}), http.StatusConflict, "generation_stale"},
 		{"signing day too old", cookie, pid, signedComment(t, gid, owner, copts{signedDay: time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")}), http.StatusBadRequest, "clock_skew"},
 		{"signing day not a date", cookie, pid, signedComment(t, gid, owner, copts{signedDay: "yesterday"}), http.StatusBadRequest, ""},

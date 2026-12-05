@@ -228,6 +228,25 @@ func TestCreateInviteRejectsForgedSignature(t *testing.T) {
 	}
 }
 
+// TestCreateInviteRefusesABrokenMLDSAHalf: the creation signature is composite
+// (#407), so a valid Ed25519 half with a broken ML-DSA half is refused and no
+// invite is stored.
+func TestCreateInviteRefusesABrokenMLDSAHalf(t *testing.T) {
+	h := New(config.FromEnv(), testDB(t))
+	creator, creatorCookie := loggedInUser(t, h)
+	groupID := createTestGroupWithMembers(t, h, creator, creatorCookie)
+
+	req := signedCreateInviteRequest(t, creator, groupID, time.Now().Add(24*time.Hour))
+	req.CreationSignature = breakMLDSAHalf(t, req.CreationSignature)
+	rec := doJSON(t, h, http.MethodPost, "/api/groups/"+groupID+"/invites", creatorCookie, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if getRow(t, "INVITE#"+req.InviteID, "META") != nil {
+		t.Error("a refused invite left a row")
+	}
+}
+
 func createTestInvite(t *testing.T, h *Handler, inviter registeredUser, inviterCookie *http.Cookie, groupID string, expiresAt time.Time) string {
 	t.Helper()
 	req := signedCreateInviteRequest(t, inviter, groupID, expiresAt)
@@ -434,6 +453,7 @@ func TestCompleteInviteRejectsBadAdmission(t *testing.T) {
 		code   string
 	}{
 		{"signature by another key", withSig(good, byInvitee.Signature), 400, "bad_signature"},
+		{"signature with its ML-DSA half broken", withSig(good, breakMLDSAHalf(t, good.Signature)), 400, "bad_signature"},
 		{"signature over another invitee", withSig(good, overStranger.Signature), 400, "bad_signature"},
 		{"signature not base64", withSig(good, "!!!"), 400, ""},
 		{"signature empty", withSig(good, ""), 400, ""},
@@ -936,6 +956,30 @@ func TestAcceptInviteRejectsMalformedInviteMAC(t *testing.T) {
 	rec := doJSON(t, h, http.MethodPost, "/api/invites/"+inviteID+"/accept", inviteeCookie, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+// TestAcceptInviteRefusesABrokenMLDSAHalf: the acceptance signature is
+// composite (#407); a broken ML-DSA half is refused and the invite stays open.
+func TestAcceptInviteRefusesABrokenMLDSAHalf(t *testing.T) {
+	h := New(config.FromEnv(), testDB(t))
+	creator, creatorCookie := loggedInUser(t, h)
+	groupID := createTestGroupWithMembers(t, h, creator, creatorCookie)
+	inviteID := createTestInvite(t, h, creator, creatorCookie, groupID, time.Now().Add(24*time.Hour))
+
+	invitee, inviteeCookie := loggedInUser(t, h)
+	req := signedAcceptInviteRequest(t, invitee, inviteID)
+	req.AcceptanceSignature = breakMLDSAHalf(t, req.AcceptanceSignature)
+	rec := doJSON(t, h, http.MethodPost, "/api/invites/"+inviteID+"/accept", inviteeCookie, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var got getInviteResponse
+	if err := json.Unmarshal(doJSON(t, h, http.MethodGet, "/api/invites/"+inviteID, nil, nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted {
+		t.Error("a refused acceptance marked the invite accepted")
 	}
 }
 

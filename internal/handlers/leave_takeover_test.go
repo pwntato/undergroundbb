@@ -59,6 +59,8 @@ func TestTakeOverEndpointMintsTheAdminsRotation(t *testing.T) {
 	bad.StartSignature = takeOverBody(t, f, f.bob, 1).StartSignature // signed by someone else
 	wrongGen := ok
 	wrongGen.Generation = 2 // the signature is for 1, so only the generation check can refuse it
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 	for name, tc := range map[string]struct {
 		cookie *http.Cookie
 		body   takeOverRotationRequest
@@ -68,6 +70,7 @@ func TestTakeOverEndpointMintsTheAdminsRotation(t *testing.T) {
 		"unauthenticated": {nil, ok, http.StatusUnauthorized, ""},
 		"member":          {f.daveCookie, ok, http.StatusForbidden, ""},
 		"bad signature":   {f.ownerCookie, bad, http.StatusBadRequest, "bad_signature"},
+		"ML-DSA broken":   {f.ownerCookie, brokenMLDSA, http.StatusBadRequest, "bad_signature"},
 		"wrong gen":       {f.ownerCookie, wrongGen, http.StatusBadRequest, ""},
 	} {
 		rec := doRotationCall(t, f.h, tc.cookie, http.MethodPost, f.gid, "takeover", tc.body)

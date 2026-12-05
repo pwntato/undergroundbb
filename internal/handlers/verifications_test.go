@@ -139,6 +139,12 @@ func TestPutVerificationRejectsBadInput(t *testing.T) {
 		t.Errorf("unknown user: %d, want 404", rec.Code)
 	}
 
+	brokenMLDSA := good
+	brokenMLDSA.Signature = breakMLDSAHalf(t, good.Signature)
+	if rec := put(cookie, path, brokenMLDSA); rec.Code != http.StatusBadRequest {
+		t.Errorf("ML-DSA half broken: %d, want 400", rec.Code)
+	}
+
 	// A signature made over a different verified user does not verify here.
 	forCarol := signedVerification(t, alice, carol)
 	if rec := put(cookie, path, forCarol); rec.Code != http.StatusBadRequest {

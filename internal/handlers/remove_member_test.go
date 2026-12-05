@@ -196,6 +196,8 @@ func TestRemoveMemberRejections(t *testing.T) {
 	sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, adm.userID, "admin", wrongRole.GrantSortKey, ref))
 	wrongRole.Signature = base64.StdEncoding.EncodeToString(sig)
 	forged := removalGrant(t, stranger, gid, adm.userID, ref)
+	brokenMLDSA := good()
+	brokenMLDSA.Signature = breakMLDSAHalf(t, brokenMLDSA.Signature)
 	stale := removalGrant(t, owner, gid, adm.userID, "GRANT#"+owner.userID+"#2020-01-01#0000000000000000")
 	otherSubject := removalGrant(t, owner, gid, mem.userID, ref)
 	plainWithBody := removalGrant(t, owner, gid, mem.userID, ref)
@@ -221,6 +223,7 @@ func TestRemoveMemberRejections(t *testing.T) {
 		{"admin subject, no demotion", ownerCookie, adm.userID, nil, 400, "demotion_required"},
 		{"demotion signed for a different role", ownerCookie, adm.userID, &wrongRole, 400, "bad_signature"},
 		{"demotion signed by another key", ownerCookie, adm.userID, &forged, 400, "bad_signature"},
+		{"demotion with its ML-DSA half broken", ownerCookie, adm.userID, &brokenMLDSA, 400, "bad_signature"},
 		{"demotion with stale grantor ref", ownerCookie, adm.userID, &stale, 409, "grantor_ref_stale"},
 		{"demotion sort key for another subject", ownerCookie, adm.userID, &otherSubject, 400, "bad_grant_sort_key"},
 		{"demotion day too old", ownerCookie, adm.userID, &tooOld, 400, "clock_skew"},
@@ -416,13 +419,16 @@ func TestRemoveMemberRotatingRejectsBadStartSignature(t *testing.T) {
 	missing.StartSignature = ""
 	short := rotationBody(t, owner, gid, bob.userID, 1)
 	short.StartSignature = b64(10)
+	brokenMLDSA := rotationBody(t, owner, gid, bob.userID, 1)
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, brokenMLDSA.StartSignature)
 	cases := map[string]*removeRotationRequest{
-		"missing":        missing,
-		"short":          short,
-		"names another":  rotationBody(t, owner, gid, carol.userID, 1),
-		"another group":  rotationBody(t, owner, "00000000-0000-4000-8000-000000000000", bob.userID, 1),
-		"another signer": rotationBody(t, carol, gid, bob.userID, 1),
-		"another gen":    rotationBody(t, owner, gid, bob.userID, 2),
+		"ML-DSA half broken": brokenMLDSA,
+		"missing":            missing,
+		"short":              short,
+		"names another":      rotationBody(t, owner, gid, carol.userID, 1),
+		"another group":      rotationBody(t, owner, "00000000-0000-4000-8000-000000000000", bob.userID, 1),
+		"another signer":     rotationBody(t, carol, gid, bob.userID, 1),
+		"another gen":        rotationBody(t, owner, gid, bob.userID, 2),
 	}
 	// "another gen" is signed for 2 but sent as 1.
 	cases["another gen"].Generation = 1
