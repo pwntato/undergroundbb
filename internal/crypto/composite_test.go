@@ -3,7 +3,10 @@ package crypto
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/hex"
 	"testing"
+
+	"filippo.io/edwards25519"
 )
 
 func mustCompositeKey(t *testing.T) *CompositeSigningKey {
@@ -168,6 +171,53 @@ func TestParseCompositePublicKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if err := ParseCompositePublicKey(b); err == nil {
 				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+// smallOrderEd25519Keys are Ed25519 public key encodings of small-order
+// points (order 1, 2, 4 and 8), plus a non-canonical encoding of the
+// identity. Each can be paired with a junk Ed25519 half that "verifies" for
+// any message, so a composite key must never carry one (review of #410).
+var smallOrderEd25519Keys = map[string]string{
+	"identity (order 1)":                "0100000000000000000000000000000000000000000000000000000000000000",
+	"order 2":                           "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+	"order 4":                           "0000000000000000000000000000000000000000000000000000000000000000",
+	"order 8":                           "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+	"identity, non-canonical y = p + 1": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+}
+
+// TestCompositeRefusesSmallOrderEd25519Keys reproduces the review finding:
+// an attacker's key made of the identity point and a victim's real ML-DSA
+// key, with an Ed25519 half of R = identity, S = 0, must not verify, and the
+// key must not parse.
+func TestCompositeRefusesSmallOrderEd25519Keys(t *testing.T) {
+	victim := mustCompositeKey(t)
+	msg := []byte("anything at all")
+	victimSig, err := CompositeSign(victim, ContextPost, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, edHex := range smallOrderEd25519Keys {
+		t.Run(name, func(t *testing.T) {
+			edPub, err := hex.DecodeString(edHex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Each must be a real point, so this tests the small-order rule
+			// and not only a decode failure.
+			if _, err := new(edwards25519.Point).SetBytes(edPub); err != nil {
+				t.Fatalf("test key is not a point: %v", err)
+			}
+			pub := append(append([]byte(nil), edPub...), victim.PublicKey[ed25519.PublicKeySize:]...)
+			if err := ParseCompositePublicKey(pub); err == nil {
+				t.Error("ParseCompositePublicKey accepted the key")
+			}
+			// Ed25519 half: R = this small-order point, S = 0.
+			sig := append(append(append([]byte(nil), edPub...), make([]byte, 32)...), victimSig[ed25519.SignatureSize:]...)
+			if CompositeVerify(pub, ContextPost, msg, sig) {
+				t.Error("CompositeVerify accepted a forged signature under the key")
 			}
 		})
 	}

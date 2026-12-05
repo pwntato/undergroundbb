@@ -1,11 +1,14 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha3"
 	"errors"
+
+	"filippo.io/edwards25519"
 )
 
 // Composite signatures (#405): Ed25519 and ML-DSA-65 over the same message,
@@ -122,7 +125,7 @@ func compositeSign(k *CompositeSigningKey, ctx SigningContext, message []byte, d
 // signature, or either half alone), and callers must not try to tell these
 // apart.
 func CompositeVerify(pub []byte, ctx SigningContext, message, signature []byte) bool {
-	if len(pub) != CompositePublicKeySize || len(signature) != CompositeSignatureSize {
+	if len(signature) != CompositeSignatureSize || ParseCompositePublicKey(pub) != nil {
 		return false
 	}
 	mlPub, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pub[ed25519.PublicKeySize:])
@@ -139,11 +142,35 @@ func CompositeVerify(pub []byte, ctx SigningContext, message, signature []byte) 
 }
 
 // ParseCompositePublicKey checks that b is a well-formed composite public
-// key: the right length, and an ML-DSA-65 key that decodes. The server runs
-// it before storing a user's signing key (#406). An Ed25519 public key is
-// any 32 bytes as far as decoding goes; a bad one simply never verifies.
+// key. The server runs it before storing a user's signing key (#406), and
+// CompositeVerify runs it on every key it is handed, so a key refused here
+// can never verify anything.
+//
+// The Ed25519 half must be the canonical encoding of a point that is not of
+// small order. A small-order key (the identity, or any of the other seven
+// points whose order divides 8) lets a junk Ed25519 half "verify" for any
+// message, and Go and noble disagree about some of those signatures, so the
+// server and the browser would disagree about whether the record is genuine
+// (review of #410). web/src/lib/crypto/composite.ts applies the same rule.
+//
+// The ML-DSA-65 half is a length check only: every 1952-byte string decodes
+// as an ML-DSA-65 public key, so there is nothing more to check. A bad one
+// simply never verifies.
 func ParseCompositePublicKey(b []byte) error {
 	if len(b) != CompositePublicKeySize {
+		return ErrInvalidPublicKey
+	}
+	edPub := b[:ed25519.PublicKeySize]
+	p, err := new(edwards25519.Point).SetBytes(edPub)
+	if err != nil {
+		return ErrInvalidPublicKey
+	}
+	// SetBytes accepts non-canonical encodings; re-encoding catches them.
+	if !bytes.Equal(p.Bytes(), edPub) {
+		return ErrInvalidPublicKey
+	}
+	// Small order means [8]P is the identity.
+	if new(edwards25519.Point).MultByCofactor(p).Equal(edwards25519.NewIdentityPoint()) == 1 {
 		return ErrInvalidPublicKey
 	}
 	if _, err := mldsa.NewPublicKey(mldsa.MLDSA65(), b[ed25519.PublicKeySize:]); err != nil {
