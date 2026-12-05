@@ -108,7 +108,7 @@ func (h *Handler) claimDesignation(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "claimSortKey: day is not within tolerance of the current UTC day", "clock_skew")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -122,7 +122,7 @@ func (h *Handler) claimDesignation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SuccessorClaimPayload(groupID, userID, req.DesignationSortKey, req.ClaimSortKey)
-	if !crypto.VerifyRecord(successor.SigningPublicKey, crypto.ContextSuccessorClaim, payload, sig) {
+	if !crypto.CompositeVerify(successor.SigningPublicKey, crypto.ContextSuccessorClaim, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}

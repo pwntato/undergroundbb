@@ -22,7 +22,7 @@ func doLeave(t *testing.T, h *Handler, cookie *http.Cookie, groupID string) *htt
 func signedLeave(t *testing.T, user registeredUser, groupID, ref string) leaveGroupRequest {
 	t.Helper()
 	sk := testGrantSortKey(t, user.userID, time.Now())
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, crypto.RoleGrantPayload(groupID, user.userID, "member", sk, ref))
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(groupID, user.userID, "member", sk, ref))
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestLeaveGroupElevatedRejections(t *testing.T) {
 	})
 	t.Run("signature over a different role", func(t *testing.T) {
 		leave := signedLeave(t, owner, gid, ref)
-		sig, _ := crypto.Sign(owner.signPriv, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, owner.userID, "admin", leave.GrantSortKey, ref))
+		sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, owner.userID, "admin", leave.GrantSortKey, ref))
 		leave.Signature = base64.StdEncoding.EncodeToString(sig)
 		if rec := doLeaveWith(t, h, ownerCookie, gid, &leave); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())

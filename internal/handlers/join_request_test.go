@@ -27,7 +27,7 @@ import (
 func signedJoinRequest(t *testing.T, user registeredUser, groupID, requestID string) createJoinRequestRequest {
 	t.Helper()
 	payload := crypto.JoinRequestPayload(requestID, groupID, user.userID, user.signPub, user.wrapPub)
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextJoinRequest, payload)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextJoinRequest, payload)
 	if err != nil {
 		t.Fatalf("sign join request: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestCreateJoinRequestRefusals(t *testing.T) {
 			// The right keys and request, signed over someone else's uuid: a signature for a different account.
 			"another user's uuid": {RequestID: id, Signature: func() string {
 				payload := crypto.JoinRequestPayload(id, f.groupID, other.userID, f.requester.signPub, f.requester.wrapPub)
-				sig, err := crypto.Sign(f.requester.signPriv, crypto.ContextJoinRequest, payload)
+				sig, err := crypto.CompositeSign(f.requester.signKey, crypto.ContextJoinRequest, payload)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -341,7 +341,7 @@ func TestListJoinRequestsReturnsPendingRequestsWithTheirSignedKeys(t *testing.T)
 	}
 	// The approver's client verifies this itself.
 	sig, _ := base64.StdEncoding.DecodeString(e.Signature)
-	if !crypto.VerifyRecord(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
+	if !crypto.CompositeVerify(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
 		t.Error("the listed signature does not verify against the listed request id, group and keys")
 	}
 	if e.Day != time.Now().UTC().Format("2006-01-02") {
@@ -503,7 +503,7 @@ func TestApproveJoinRequestAdmitsTheRequesterAndStoresTheAdmission(t *testing.T)
 	admSig, _ := base64.StdEncoding.DecodeString(rec2.Signature)
 	admPayload := crypto.AdmissionPayload(f.groupID, f.admin.userID, f.requester.userID, f.requester.signPub, f.requester.wrapPub,
 		rec2.InviteID, rec2.InviterGrantRef, rec2.Day, rec2.Generation)
-	if !crypto.VerifyRecord(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
+	if !crypto.CompositeVerify(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
 		t.Error("the stored admission does not verify under the approver's key from its own listed fields")
 	}
 	// The approved user is now in the group's own listing.
@@ -558,7 +558,7 @@ func TestApproveJoinRequestRefusals(t *testing.T) {
 		body := approveBodyFor(t, f.h, f.admin, f.groupID, id, f.requester)
 		payload := crypto.AdmissionPayload(f.groupID, f.admin.userID, f.requester.userID, f.requester.signPub, f.requester.wrapPub,
 			id, body.Admission.InviterGrantRef, body.Admission.Day, 0)
-		forged, err := crypto.Sign(f.requester.signPriv, crypto.ContextAdmission, payload)
+		forged, err := crypto.CompositeSign(f.requester.signKey, crypto.ContextAdmission, payload)
 		if err != nil {
 			t.Fatal(err)
 		}

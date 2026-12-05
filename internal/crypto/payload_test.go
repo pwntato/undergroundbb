@@ -48,29 +48,27 @@ func TestSignedPayloadFieldBoundariesAreUnambiguous(t *testing.T) {
 // TestSignedPayloadSignsUnderContext verifies the payload is meant to be
 // signed with ContextPost or ContextComment, not used unsigned.
 func TestSignedPayloadSignsUnderContext(t *testing.T) {
-	pub, priv, err := GenerateSigningKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	priv := mustCompositeKey(t)
+	pub := priv.PublicKey
 	payload := SignedPayload("author-1", "group-1", "POST#2026-09-06#abcd", 3, "2026-09-06", []byte("ciphertext"))
 
-	sig, err := Sign(priv, ContextPost, payload)
+	sig, err := CompositeSign(priv, ContextPost, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !Verify(pub, ContextPost, payload, sig) {
+	if !CompositeVerify(pub, ContextPost, payload, sig) {
 		t.Fatal("signature over SignedPayload failed to verify")
 	}
 
 	// A signature for a comment's payload must not verify as a post's, even
 	// with byte-identical payload contents — that's ContextPost/ContextComment
-	// domain separation, already covered in ed25519_test.go, exercised here
+	// domain separation, already covered in composite_test.go, exercised here
 	// specifically against a real SignedPayload rather than an arbitrary message.
-	commentSig, err := Sign(priv, ContextComment, payload)
+	commentSig, err := CompositeSign(priv, ContextComment, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Verify(pub, ContextPost, payload, commentSig) {
+	if CompositeVerify(pub, ContextPost, payload, commentSig) {
 		t.Fatal("a comment signature verified as a post signature over the same payload bytes")
 	}
 }

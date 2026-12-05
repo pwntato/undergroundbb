@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,7 +81,7 @@ type aeadNegativeVector struct {
 
 type signingVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	Context      string `json:"context"`
 	MessageHex   string `json:"message_hex"`
@@ -91,7 +90,7 @@ type signingVector struct {
 
 type signedPayloadVector struct {
 	Name          string `json:"name"`
-	PrivateHex    string `json:"private_key_hex"`
+	SeedHex       string `json:"seed_hex"`
 	PublicHex     string `json:"public_key_hex"`
 	Context       string `json:"context"`
 	AuthorUUID    string `json:"author_uuid"`
@@ -171,7 +170,7 @@ type keyBundleVector struct {
 
 type trustAnchorVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	CreatorUUID  string `json:"creator_uuid"`
 	GroupID      string `json:"group_id"`
@@ -181,7 +180,7 @@ type trustAnchorVector struct {
 
 type roleGrantVector struct {
 	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
+	SeedHex         string `json:"seed_hex"`
 	PublicHex       string `json:"public_key_hex"`
 	GroupID         string `json:"group_id"`
 	SubjectUUID     string `json:"subject_uuid"`
@@ -194,7 +193,7 @@ type roleGrantVector struct {
 
 type successorDesignationVector struct {
 	Name               string `json:"name"`
-	PrivateHex         string `json:"private_key_hex"`
+	SeedHex            string `json:"seed_hex"`
 	PublicHex          string `json:"public_key_hex"`
 	GroupID            string `json:"group_id"`
 	AdminUUID          string `json:"admin_uuid"`
@@ -208,7 +207,7 @@ type successorDesignationVector struct {
 
 type rotationStartVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	RemoverUUID  string `json:"remover_uuid"`
@@ -220,7 +219,7 @@ type rotationStartVector struct {
 
 type rotationRekeyVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	AdminUUID    string `json:"admin_uuid"`
@@ -233,7 +232,7 @@ type rotationRekeyVector struct {
 
 type wrapRecordVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	WrapperUUID  string `json:"wrapper_uuid"`
@@ -248,7 +247,7 @@ type wrapRecordVector struct {
 
 type admissionVector struct {
 	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
+	SeedHex         string `json:"seed_hex"`
 	PublicHex       string `json:"public_key_hex"`
 	GroupID         string `json:"group_id"`
 	InviterUUID     string `json:"inviter_uuid"`
@@ -265,7 +264,7 @@ type admissionVector struct {
 
 type successorClaimVector struct {
 	Name               string `json:"name"`
-	PrivateHex         string `json:"private_key_hex"`
+	SeedHex            string `json:"seed_hex"`
 	PublicHex          string `json:"public_key_hex"`
 	GroupID            string `json:"group_id"`
 	SuccessorUUID      string `json:"successor_uuid"`
@@ -277,7 +276,7 @@ type successorClaimVector struct {
 
 type pinVector struct {
 	Name              string   `json:"name"`
-	PrivateHex        string   `json:"private_key_hex"`
+	SeedHex           string   `json:"seed_hex"`
 	PublicHex         string   `json:"public_key_hex"`
 	PinnerUUID        string   `json:"pinner_uuid"`
 	PinnedUUID        string   `json:"pinned_uuid"`
@@ -291,7 +290,7 @@ type pinVector struct {
 
 type verificationVector struct {
 	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
+	SeedHex         string `json:"seed_hex"`
 	PublicHex       string `json:"public_key_hex"`
 	VerifierUUID    string `json:"verifier_uuid"`
 	VerifiedUUID    string `json:"verified_uuid"`
@@ -306,10 +305,10 @@ type verificationVector struct {
 type keyRotationVector struct {
 	Name            string      `json:"name"`
 	UserUUID        string      `json:"user_uuid"`
-	OldPrivateHex   string      `json:"old_private_key_hex"`
+	OldSeedHex      string      `json:"old_seed_hex"`
 	OldSigningHex   string      `json:"old_signing_public_key_hex"`
 	OldWrappingHex  string      `json:"old_wrapping_public_key_hex"`
-	NewPrivateHex   string      `json:"new_private_key_hex"`
+	NewSeedHex      string      `json:"new_seed_hex"`
 	NewSigningHex   string      `json:"new_signing_public_key_hex"`
 	NewWrappingHex  string      `json:"new_wrapping_public_key_hex"`
 	UTCDay          string      `json:"utc_day"`
@@ -403,7 +402,7 @@ type commentAADVector struct {
 
 type inviteCreationVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	InviteID     string `json:"invite_id"`
 	GroupID      string `json:"group_id"`
@@ -413,41 +412,41 @@ type inviteCreationVector struct {
 }
 
 type inviteAcceptanceVector struct {
-	Name                 string `json:"name"`
-	PrivateHex           string `json:"private_key_hex"`
-	PublicHex            string `json:"public_key_hex"`
-	InviteID             string `json:"invite_id"`
-	InvitedEd25519PubHex string `json:"invited_ed25519_pub_hex"`
-	InvitedX25519PubHex  string `json:"invited_x25519_pub_hex"`
-	PayloadHex           string `json:"payload_hex"`
-	SignatureHex         string `json:"signature_hex"`
+	Name                  string `json:"name"`
+	SeedHex               string `json:"seed_hex"`
+	PublicHex             string `json:"public_key_hex"`
+	InviteID              string `json:"invite_id"`
+	InvitedSigningPubHex  string `json:"invited_signing_pub_hex"`
+	InvitedWrappingPubHex string `json:"invited_wrapping_pub_hex"`
+	PayloadHex            string `json:"payload_hex"`
+	SignatureHex          string `json:"signature_hex"`
 }
 
 type joinRequestVector struct {
-	Name                   string `json:"name"`
-	PrivateHex             string `json:"private_key_hex"`
-	PublicHex              string `json:"public_key_hex"`
-	RequestID              string `json:"request_id"`
-	GroupID                string `json:"group_id"`
-	RequesterUserID        string `json:"requester_user_id"`
-	RequesterEd25519PubHex string `json:"requester_ed25519_pub_hex"`
-	RequesterX25519PubHex  string `json:"requester_x25519_pub_hex"`
-	PayloadHex             string `json:"payload_hex"`
-	SignatureHex           string `json:"signature_hex"`
+	Name                    string `json:"name"`
+	SeedHex                 string `json:"seed_hex"`
+	PublicHex               string `json:"public_key_hex"`
+	RequestID               string `json:"request_id"`
+	GroupID                 string `json:"group_id"`
+	RequesterUserID         string `json:"requester_user_id"`
+	RequesterSigningPubHex  string `json:"requester_signing_pub_hex"`
+	RequesterWrappingPubHex string `json:"requester_wrapping_pub_hex"`
+	PayloadHex              string `json:"payload_hex"`
+	SignatureHex            string `json:"signature_hex"`
 }
 
 // inviteMACVector proves DeriveInviteMACKey/ComputeInviteMAC's exact
 // encoding (PR #146 round-1 review's blocking finding #1) -- see
 // crypto.DeriveInviteMACKey's own doc comment for the full reasoning.
 type inviteMACVector struct {
-	Name                 string `json:"name"`
-	InviterSeedHex       string `json:"inviter_seed_hex"`
-	InviteID             string `json:"invite_id"`
-	InvitedEd25519PubHex string `json:"invited_ed25519_pub_hex"`
-	InvitedX25519PubHex  string `json:"invited_x25519_pub_hex"`
-	MACKeyHex            string `json:"mac_key_hex"`
-	PayloadHex           string `json:"payload_hex"`
-	MACHex               string `json:"mac_hex"`
+	Name                  string `json:"name"`
+	InviterSeedHex        string `json:"inviter_seed_hex"`
+	InviteID              string `json:"invite_id"`
+	InvitedSigningPubHex  string `json:"invited_signing_pub_hex"`
+	InvitedWrappingPubHex string `json:"invited_wrapping_pub_hex"`
+	MACKeyHex             string `json:"mac_key_hex"`
+	PayloadHex            string `json:"payload_hex"`
+	MACHex                string `json:"mac_hex"`
 }
 
 // TestVectorsFileIsWhatTheGeneratorWrites keeps testdata/gen honest (#352): two categories were once
@@ -497,6 +496,16 @@ func mustHex(t *testing.T, s string) []byte {
 		t.Fatalf("invalid hex %q: %v", s, err)
 	}
 	return b
+}
+
+// vectorCompositeKey expands a vector's 32-byte composite signing seed.
+func vectorCompositeKey(t *testing.T, seedHex string) *CompositeSigningKey {
+	t.Helper()
+	k, err := CompositeSigningKeyFromSeed(mustHex(t, seedHex))
+	if err != nil {
+		t.Fatalf("composite seed %q: %v", seedHex, err)
+	}
+	return k
 }
 
 func TestVectorKDF(t *testing.T) {
@@ -569,19 +578,19 @@ func TestVectorSigning(t *testing.T) {
 	v := loadVectors(t)
 	for _, tc := range v.Signing {
 		t.Run(tc.Name, func(t *testing.T) {
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
-			pub := ed25519.PublicKey(mustHex(t, tc.PublicHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
+			pub := mustHex(t, tc.PublicHex)
 			message := mustHex(t, tc.MessageHex)
 			want := mustHex(t, tc.SignatureHex)
 
-			got, err := Sign(priv, SigningContext(tc.Context), message)
+			got, err := CompositeSignDeterministic(priv, SigningContext(tc.Context), message)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("Sign = %x, want %x", got, want)
 			}
-			if !Verify(pub, SigningContext(tc.Context), message, want) {
+			if !CompositeVerify(pub, SigningContext(tc.Context), message, want) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
 		})
@@ -592,8 +601,8 @@ func TestVectorSignedPayload(t *testing.T) {
 	v := loadVectors(t)
 	for _, tc := range v.SignedPayload {
 		t.Run(tc.Name, func(t *testing.T) {
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
-			pub := ed25519.PublicKey(mustHex(t, tc.PublicHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
+			pub := mustHex(t, tc.PublicHex)
 			ciphertext := mustHex(t, tc.CiphertextHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
@@ -603,14 +612,14 @@ func TestVectorSignedPayload(t *testing.T) {
 				t.Fatalf("SignedPayload = %x, want %x", gotPayload, wantPayload)
 			}
 
-			gotSig, err := Sign(priv, SigningContext(tc.Context), gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, SigningContext(tc.Context), gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign(payload) = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, SigningContext(tc.Context), gotPayload, wantSig) {
+			if !CompositeVerify(pub, SigningContext(tc.Context), gotPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over SignedPayload")
 			}
 		})
@@ -889,7 +898,7 @@ func TestVectorTrustAnchor(t *testing.T) {
 	for _, tc := range v.TrustAnchor {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -898,14 +907,14 @@ func TestVectorTrustAnchor(t *testing.T) {
 				t.Fatalf("TrustAnchorPayload = %x, want %x", gotPayload, wantPayload)
 			}
 
-			gotSig, err := Sign(priv, ContextTrustAnchor, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextTrustAnchor, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextTrustAnchor, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextTrustAnchor, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over TrustAnchorPayload")
 			}
 		})
@@ -923,7 +932,7 @@ func TestVectorRoleGrant(t *testing.T) {
 	for _, tc := range v.RoleGrant {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -932,14 +941,14 @@ func TestVectorRoleGrant(t *testing.T) {
 				t.Fatalf("RoleGrantPayload = %x, want %x", gotPayload, wantPayload)
 			}
 
-			gotSig, err := Sign(priv, ContextRoleGrant, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextRoleGrant, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextRoleGrant, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over RoleGrantPayload")
 			}
 		})
@@ -956,7 +965,7 @@ func TestVectorSuccessorDesignation(t *testing.T) {
 	for _, tc := range v.SuccessorDesignation {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -964,18 +973,18 @@ func TestVectorSuccessorDesignation(t *testing.T) {
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("SuccessorDesignationPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextSuccessorDesignation, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextSuccessorDesignation, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextSuccessorDesignation, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextSuccessorDesignation, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
 			// A designation must not verify as a claim or a role grant.
-			if Verify(pub, ContextSuccessorClaim, wantPayload, wantSig) || Verify(pub, ContextRoleGrant, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextSuccessorClaim, wantPayload, wantSig) || CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) {
 				t.Fatal("designation signature verified under another context")
 			}
 		})
@@ -991,7 +1000,7 @@ func TestVectorSuccessorClaim(t *testing.T) {
 	for _, tc := range v.SuccessorClaim {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -999,17 +1008,17 @@ func TestVectorSuccessorClaim(t *testing.T) {
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("SuccessorClaimPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextSuccessorClaim, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextSuccessorClaim, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextSuccessorClaim, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextSuccessorClaim, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
-			if Verify(pub, ContextSuccessorDesignation, wantPayload, wantSig) || Verify(pub, ContextRoleGrant, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextSuccessorDesignation, wantPayload, wantSig) || CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) {
 				t.Fatal("claim signature verified under another context")
 			}
 		})
@@ -1025,7 +1034,7 @@ func TestVectorRotationStart(t *testing.T) {
 	for _, tc := range v.RotationStart {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1033,17 +1042,17 @@ func TestVectorRotationStart(t *testing.T) {
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("RotationStartPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextRotationStart, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextRotationStart, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextRotationStart, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextRotationStart, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
-			if Verify(pub, ContextRoleGrant, wantPayload, wantSig) || Verify(pub, ContextSuccessorClaim, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) || CompositeVerify(pub, ContextSuccessorClaim, wantPayload, wantSig) {
 				t.Fatal("rotation-start signature verified under another context")
 			}
 		})
@@ -1060,7 +1069,7 @@ func TestVectorRotationRekey(t *testing.T) {
 	for _, tc := range v.RotationRekey {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1069,17 +1078,17 @@ func TestVectorRotationRekey(t *testing.T) {
 				t.Fatalf("RotationRekeyPayload = %x, want %x", gotPayload, wantPayload)
 			}
 			seen[tc.PayloadHex] = true
-			gotSig, err := Sign(priv, ContextRotationRekey, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextRotationRekey, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextRotationRekey, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextRotationRekey, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
-			if Verify(pub, ContextRotationStart, wantPayload, wantSig) || Verify(pub, ContextRoleGrant, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextRotationStart, wantPayload, wantSig) || CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) {
 				t.Fatal("rotation-rekey signature verified under another context")
 			}
 		})
@@ -1099,7 +1108,7 @@ func TestVectorAdmission(t *testing.T) {
 	for _, tc := range v.Admission {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1109,17 +1118,17 @@ func TestVectorAdmission(t *testing.T) {
 				t.Fatalf("AdmissionPayload = %x, want %x", gotPayload, wantPayload)
 			}
 			seen[tc.PayloadHex] = true
-			gotSig, err := Sign(priv, ContextAdmission, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextAdmission, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextAdmission, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextAdmission, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
-			if Verify(pub, ContextRoleGrant, wantPayload, wantSig) || Verify(pub, ContextRotationStart, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextRoleGrant, wantPayload, wantSig) || CompositeVerify(pub, ContextRotationStart, wantPayload, wantSig) {
 				t.Fatal("admission signature verified under another context")
 			}
 		})
@@ -1140,7 +1149,7 @@ func TestVectorPin(t *testing.T) {
 	for _, tc := range v.Pin {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 			var keys [][]byte
@@ -1152,17 +1161,17 @@ func TestVectorPin(t *testing.T) {
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("PinPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextPin, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextPin, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextPin, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextPin, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over PinPayload")
 			}
-			if Verify(pub, SigningContext("underground-bb:pin:v1"), wantPayload, wantSig) {
+			if CompositeVerify(pub, SigningContext("underground-bb:pin:v1"), wantPayload, wantSig) {
 				t.Fatal("a v2 pin signature must not verify under the v1 context")
 			}
 		})
@@ -1188,7 +1197,7 @@ func TestVectorVerification(t *testing.T) {
 	for _, tc := range v.Verification {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1203,20 +1212,20 @@ func TestVectorVerification(t *testing.T) {
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("VerificationPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextVerification, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextVerification, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextVerification, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextVerification, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over VerificationPayload")
 			}
-			if Verify(pub, ContextPin, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextPin, wantPayload, wantSig) {
 				t.Fatal("a verification signature must not verify under the pin context")
 			}
-			if Verify(pub, SigningContext("underground-bb:verification:v1"), wantPayload, wantSig) {
+			if CompositeVerify(pub, SigningContext("underground-bb:verification:v1"), wantPayload, wantSig) {
 				t.Fatal("a v2 verification signature must not verify under the v1 context")
 			}
 		})
@@ -1461,7 +1470,7 @@ func TestVectorInviteCreation(t *testing.T) {
 	for _, tc := range v.InviteCreation {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1470,14 +1479,14 @@ func TestVectorInviteCreation(t *testing.T) {
 				t.Fatalf("InviteCreationPayload = %x, want %x", gotPayload, wantPayload)
 			}
 
-			gotSig, err := Sign(priv, ContextInvite, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextInvite, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextInvite, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextInvite, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over InviteCreationPayload")
 			}
 		})
@@ -1497,25 +1506,25 @@ func TestVectorInviteAcceptance(t *testing.T) {
 	for _, tc := range v.InviteAcceptance {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
-			invitedEd25519Pub := mustHex(t, tc.InvitedEd25519PubHex)
-			invitedX25519Pub := mustHex(t, tc.InvitedX25519PubHex)
+			priv := vectorCompositeKey(t, tc.SeedHex)
+			invitedSigningPub := mustHex(t, tc.InvitedSigningPubHex)
+			invitedWrappingPub := mustHex(t, tc.InvitedWrappingPubHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
-			gotPayload := InviteAcceptancePayload(tc.InviteID, invitedEd25519Pub, invitedX25519Pub)
+			gotPayload := InviteAcceptancePayload(tc.InviteID, invitedSigningPub, invitedWrappingPub)
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("InviteAcceptancePayload = %x, want %x", gotPayload, wantPayload)
 			}
 
-			gotSig, err := Sign(priv, ContextInvite, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextInvite, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextInvite, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextInvite, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over InviteAcceptancePayload")
 			}
 		})
@@ -1534,29 +1543,29 @@ func TestVectorJoinRequest(t *testing.T) {
 	for _, tc := range v.JoinRequest {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
-			edPub := mustHex(t, tc.RequesterEd25519PubHex)
-			xPub := mustHex(t, tc.RequesterX25519PubHex)
+			priv := vectorCompositeKey(t, tc.SeedHex)
+			signPub := mustHex(t, tc.RequesterSigningPubHex)
+			wrapPub := mustHex(t, tc.RequesterWrappingPubHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
-			gotPayload := JoinRequestPayload(tc.RequestID, tc.GroupID, tc.RequesterUserID, edPub, xPub)
+			gotPayload := JoinRequestPayload(tc.RequestID, tc.GroupID, tc.RequesterUserID, signPub, wrapPub)
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("JoinRequestPayload = %x, want %x", gotPayload, wantPayload)
 			}
-			gotSig, err := Sign(priv, ContextJoinRequest, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextJoinRequest, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextJoinRequest, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextJoinRequest, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over JoinRequestPayload")
 			}
 			// Its own context: the same bytes must not verify as an invite
 			// acceptance or an admission.
-			if Verify(pub, ContextInvite, wantPayload, wantSig) || Verify(pub, ContextAdmission, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextInvite, wantPayload, wantSig) || CompositeVerify(pub, ContextAdmission, wantPayload, wantSig) {
 				t.Fatal("a join request signature verified under another context")
 			}
 		})
@@ -1578,8 +1587,8 @@ func TestVectorInviteMAC(t *testing.T) {
 	for _, tc := range v.InviteMAC {
 		t.Run(tc.Name, func(t *testing.T) {
 			inviterSeed := mustHex(t, tc.InviterSeedHex)
-			invitedEd25519Pub := mustHex(t, tc.InvitedEd25519PubHex)
-			invitedX25519Pub := mustHex(t, tc.InvitedX25519PubHex)
+			invitedSigningPub := mustHex(t, tc.InvitedSigningPubHex)
+			invitedWrappingPub := mustHex(t, tc.InvitedWrappingPubHex)
 			wantMACKey := mustHex(t, tc.MACKeyHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantMAC := mustHex(t, tc.MACHex)
@@ -1592,7 +1601,7 @@ func TestVectorInviteMAC(t *testing.T) {
 				t.Fatalf("DeriveInviteMACKey = %x, want %x", gotMACKey, wantMACKey)
 			}
 
-			gotPayload := InviteAcceptancePayload(tc.InviteID, invitedEd25519Pub, invitedX25519Pub)
+			gotPayload := InviteAcceptancePayload(tc.InviteID, invitedSigningPub, invitedWrappingPub)
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("InviteAcceptancePayload = %x, want %x", gotPayload, wantPayload)
 			}
@@ -1654,24 +1663,24 @@ func TestVectorKeyRotation(t *testing.T) {
 				t.Fatalf("KeyRotationPayload = %x, want %s", payload, tc.PayloadHex)
 			}
 			oldSig, newSig := mustHex(t, tc.OldSignatureHex), mustHex(t, tc.NewSignatureHex)
-			gotOld, err := Sign(ed25519.PrivateKey(mustHex(t, tc.OldPrivateHex)), ContextKeyRotation, payload)
+			gotOld, err := CompositeSignDeterministic(vectorCompositeKey(t, tc.OldSeedHex), ContextKeyRotation, payload)
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotNew, err := Sign(ed25519.PrivateKey(mustHex(t, tc.NewPrivateHex)), ContextKeyRotation, payload)
+			gotNew, err := CompositeSignDeterministic(vectorCompositeKey(t, tc.NewSeedHex), ContextKeyRotation, payload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotOld, oldSig) || !bytes.Equal(gotNew, newSig) {
 				t.Fatal("Sign does not reproduce the vector's signatures")
 			}
-			if !Verify(oldPub, ContextKeyRotation, payload, oldSig) || !Verify(newPub, ContextKeyRotation, payload, newSig) {
+			if !CompositeVerify(oldPub, ContextKeyRotation, payload, oldSig) || !CompositeVerify(newPub, ContextKeyRotation, payload, newSig) {
 				t.Fatal("Verify rejected a vector signature under its own key")
 			}
-			if Verify(oldPub, ContextKeyRotation, payload, newSig) || Verify(newPub, ContextKeyRotation, payload, oldSig) {
+			if CompositeVerify(oldPub, ContextKeyRotation, payload, newSig) || CompositeVerify(newPub, ContextKeyRotation, payload, oldSig) {
 				t.Fatal("each rotation signature must verify only under its own key")
 			}
-			if Verify(oldPub, ContextPin, payload, oldSig) {
+			if CompositeVerify(oldPub, ContextPin, payload, oldSig) {
 				t.Fatal("a rotation signature must not verify under another context")
 			}
 		})
@@ -1723,7 +1732,7 @@ func TestVectorWrapRecord(t *testing.T) {
 	for _, tc := range v.WrapRecord {
 		t.Run(tc.Name, func(t *testing.T) {
 			pub := mustHex(t, tc.PublicHex)
-			priv := ed25519.PrivateKey(mustHex(t, tc.PrivateHex))
+			priv := vectorCompositeKey(t, tc.SeedHex)
 			wantPayload := mustHex(t, tc.PayloadHex)
 			wantSig := mustHex(t, tc.SignatureHex)
 
@@ -1732,17 +1741,17 @@ func TestVectorWrapRecord(t *testing.T) {
 				t.Fatalf("WrapRecordPayload = %x, want %x", gotPayload, wantPayload)
 			}
 			seen[tc.PayloadHex] = true
-			gotSig, err := Sign(priv, ContextWrapRecord, gotPayload)
+			gotSig, err := CompositeSignDeterministic(priv, ContextWrapRecord, gotPayload)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(gotSig, wantSig) {
 				t.Fatalf("Sign = %x, want %x", gotSig, wantSig)
 			}
-			if !Verify(pub, ContextWrapRecord, wantPayload, wantSig) {
+			if !CompositeVerify(pub, ContextWrapRecord, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature")
 			}
-			if Verify(pub, ContextRotationRekey, wantPayload, wantSig) || Verify(pub, ContextAdmission, wantPayload, wantSig) || Verify(pub, ContextPin, wantPayload, wantSig) {
+			if CompositeVerify(pub, ContextRotationRekey, wantPayload, wantSig) || CompositeVerify(pub, ContextAdmission, wantPayload, wantSig) || CompositeVerify(pub, ContextPin, wantPayload, wantSig) {
 				t.Fatal("wrap-record signature verified under another context")
 			}
 		})

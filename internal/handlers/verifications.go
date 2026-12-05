@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -85,7 +84,7 @@ func (h *Handler) putVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sig, err := dec(req.Signature)
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil || len(sig) != crypto.CompositeSignatureSize {
 		WriteError(w, http.StatusBadRequest, "signature: must be a base64 64-byte signature")
 		return
 	}
@@ -119,7 +118,7 @@ func (h *Handler) putVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.VerificationPayload(userID, verifiedID, signer, req.Fingerprint, req.SignedDay)
-	if !crypto.VerifyRecord(verifier.SigningPublicKey, crypto.ContextVerification, payload, sig) {
+	if !crypto.CompositeVerify(verifier.SigningPublicKey, crypto.ContextVerification, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify")
 		return
 	}

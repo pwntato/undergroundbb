@@ -42,8 +42,8 @@ const (
 )
 
 // compositeDomain starts every message a composite key signs. Both halves
-// sign CompositeMessage(ctx, message), never the bare message and never
-// contextualize's form, so neither half can be cut off and passed off as a
+// sign CompositeMessage(ctx, message), never the bare message and never the
+// plain ctx||0x00||message form, so neither half can be cut off and passed off as a
 // signature in some other scheme: an Ed25519 half lifted out of a composite
 // signature would only verify against an Ed25519 verifier that was handed
 // this exact prefix, and no SigningContext is named "composite-sig".

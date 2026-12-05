@@ -76,7 +76,7 @@ func signedCreateInviteRequest(t *testing.T, inviter registeredUser, groupID str
 	}
 	expiresAtStr := endOfUTCDayStr(approxExpiresAt)
 	payload := crypto.InviteCreationPayload(inviteID, groupID, inviter.signPub, expiresAtStr)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -153,7 +153,7 @@ func signedCreateInviteRequestExact(t *testing.T, inviter registeredUser, groupI
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	payload := crypto.InviteCreationPayload(inviteID, groupID, inviter.signPub, expiresAtStr)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -296,7 +296,7 @@ func TestGetInviteNotFound(t *testing.T) {
 func signedAcceptInviteRequest(t *testing.T, invitee registeredUser, inviteID string) acceptInviteRequest {
 	t.Helper()
 	payload := crypto.InviteAcceptancePayload(inviteID, invitee.signPub, invitee.wrapPub)
-	sig, err := crypto.Sign(invitee.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(invitee.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite acceptance: %v", err)
 	}
@@ -378,7 +378,7 @@ func TestCompleteInviteStoresAdmission(t *testing.T) {
 	x, _ := base64.StdEncoding.DecodeString(got.InviteeWrappingPublicKey)
 	sig, _ := base64.StdEncoding.DecodeString(got.Signature)
 	payload := crypto.AdmissionPayload(groupID, got.InviterUserID, got.InviteeUserID, ed, x, got.InviteID, got.InviterGrantRef, got.Day, got.Generation)
-	if !crypto.VerifyRecord(creator.signPub, crypto.ContextAdmission, payload, sig) {
+	if !crypto.CompositeVerify(creator.signPub, crypto.ContextAdmission, payload, sig) {
 		t.Error("stored admission does not verify under the inviter's key")
 	}
 
@@ -562,7 +562,7 @@ func signedAdmissionAt(t *testing.T, h *Handler, inviter registeredUser, groupID
 		grantRef, _ = currentGrantRef(m, group, inviter.userID)
 	}
 	payload := crypto.AdmissionPayload(groupID, inviter.userID, invitee.userID, invitee.signPub, invitee.wrapPub, inviteID, grantRef, day, generation)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextAdmission, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextAdmission, payload)
 	if err != nil {
 		t.Fatalf("sign admission: %v", err)
 	}
@@ -621,7 +621,7 @@ func TestCreateInviteRejectsMillisecondPrecisionExpiresAt(t *testing.T) {
 	// RFC3339 string instead.
 	expiresAtStr := time.Now().Add(24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 	payload := crypto.InviteCreationPayload(inviteID, groupID, creator.signPub, expiresAtStr)
-	sig, err := crypto.Sign(creator.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(creator.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -718,7 +718,7 @@ func seedExpiredInvite(t *testing.T, h *Handler, creator registeredUser, groupID
 	pastExpiry := time.Now().Add(-1 * time.Hour)
 	expiresAtStr := pastExpiry.UTC().Format(time.RFC3339)
 	payload := crypto.InviteCreationPayload(inviteID, groupID, creator.signPub, expiresAtStr)
-	sig, err := crypto.Sign(creator.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(creator.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}

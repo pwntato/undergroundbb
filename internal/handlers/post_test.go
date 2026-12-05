@@ -71,7 +71,7 @@ func signedPost(t *testing.T, gid string, author registeredUser, o postOpts) (cr
 	}
 	day := o.sortKey[len("POST#") : len("POST#")+10]
 	payload := crypto.SignedPayload(author.userID, gid, signedKey, uint64(o.generation), day, signedCt)
-	sig, err := crypto.Sign(o.signer.signPriv, crypto.ContextPost, payload)
+	sig, err := crypto.CompositeSign(o.signer.signKey, crypto.ContextPost, payload)
 	if err != nil {
 		t.Fatal(err)
 	}

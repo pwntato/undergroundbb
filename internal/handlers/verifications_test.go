@@ -34,7 +34,7 @@ func signedVerificationOver(t *testing.T, verifier registeredUser, verifiedID, f
 func signedVerificationAt(t *testing.T, verifier registeredUser, verifiedID, fp, day string) verificationRequest {
 	t.Helper()
 	payload := crypto.VerificationPayload(verifier.userID, verifiedID, verifier.signPub, fp, day)
-	sig, err := crypto.Sign(verifier.signPriv, crypto.ContextVerification, payload)
+	sig, err := crypto.CompositeSign(verifier.signKey, crypto.ContextVerification, payload)
 	if err != nil {
 		t.Fatal(err)
 	}

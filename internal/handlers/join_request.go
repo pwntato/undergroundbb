@@ -32,7 +32,7 @@ const (
 type createJoinRequestRequest struct {
 	// RequestID is a fresh UUID the requester picks; it is signed into the request.
 	RequestID string `json:"requestId"`
-	// Signature is crypto.Sign(requesterPriv, ContextJoinRequest, crypto.JoinRequestPayload(
+	// Signature is crypto.CompositeSign(requesterKey, ContextJoinRequest, crypto.JoinRequestPayload(
 	// requestId, groupId, userId, ed25519Pub, wrappingPub)). The keys are NOT request fields: they are
 	// read from the caller's own PROFILE.
 	Signature string `json:"signature"`
@@ -128,7 +128,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "requestId: must be a well-formed, lowercase UUIDv4")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -146,7 +146,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.JoinRequestPayload(req.RequestID, groupID, userID, requester.SigningPublicKey, requester.WrappingPublicKey)
-	if !crypto.VerifyRecord(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
+	if !crypto.CompositeVerify(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against the caller's current keys", "bad_signature")
 		return
 	}
@@ -410,7 +410,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission: required", "admission_required")
 		return
 	}
-	admissionSig, err := decodeBase64Field(req.Admission.Signature, ed25519SignatureSize, maxSignatureLen)
+	admissionSig, err := decodeBase64Field(req.Admission.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "admission.signature: "+err.Error())
 		return
@@ -476,7 +476,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.Ed25519PublicKey, jr.WrappingPublicKey,
 		jr.RequestID, currentRef, req.Admission.Day, req.Generation)
-	if !crypto.VerifyRecord(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
+	if !crypto.CompositeVerify(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}

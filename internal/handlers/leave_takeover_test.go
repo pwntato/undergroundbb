@@ -38,7 +38,7 @@ func leftRotating(t *testing.T) leftFixture {
 
 func takeOverBody(t *testing.T, f leftFixture, admin registeredUser, gen int64) takeOverRotationRequest {
 	t.Helper()
-	sig, err := crypto.Sign(admin.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(f.gid, admin.userID, f.carol.userID, gen))
+	sig, err := crypto.CompositeSign(admin.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(f.gid, admin.userID, f.carol.userID, gen))
 	if err != nil {
 		t.Fatal(err)
 	}

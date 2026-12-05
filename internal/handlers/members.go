@@ -126,7 +126,11 @@ func (h *Handler) listMembers(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, listMembersResponse{Members: entries, NextCursor: next})
 }
 
-const maxChangeRoleBodyBytes = 8 * 1024
+// maxChangeRoleBodyBytes caps the role change, leave, remove and readmit
+// bodies. Removing a member from a Rotating group is the largest: three
+// composite signatures (4500 bytes each in base64, #407) plus a hybrid wrap,
+// about 16 KB (TestSignedAndWrapBodiesFitTheirCaps).
+const maxChangeRoleBodyBytes = 32 * 1024
 
 // changeRoleRequest is the wire shape of PUT /api/groups/{id}/members/{uid}/role.
 // The client signs crypto.RoleGrantPayload(groupID, subjectUserID, role,
@@ -258,7 +262,7 @@ func (h *Handler) changeMemberRole(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusConflict, msg, "grantor_granted_today")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -272,7 +276,7 @@ func (h *Handler) changeMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.RoleGrantPayload(groupID, subjectID, req.Role, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.VerifyRecord(grantor.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.CompositeVerify(grantor.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}
@@ -515,7 +519,7 @@ func (h *Handler) buildLeaveDemotion(
 	if skew := time.Since(day.UTC()); skew < -grantDaySkewTolerance || skew > 24*time.Hour+grantDaySkewTolerance {
 		return nil, http.StatusBadRequest, "clock_skew", "grantSortKey: day is not within tolerance of the current UTC day"
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		return nil, http.StatusBadRequest, "", "signature: " + err.Error()
 	}
@@ -525,7 +529,7 @@ func (h *Handler) buildLeaveDemotion(
 		return nil, http.StatusInternalServerError, "", "could not leave group"
 	}
 	payload := crypto.RoleGrantPayload(groupID, userID, models.RoleMember, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.CompositeVerify(self.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		return nil, http.StatusBadRequest, "", "signature: does not verify against the caller's current signing key"
 	}
 	return &db.LeaveDemotion{
@@ -1000,7 +1004,7 @@ func decodeRemoveRotation(req *removeRotationRequest, callerGeneration int64) (*
 // resuming client so a marker that could never verify is refused up front
 // instead of stalling the rotation for whoever resumes it (#178).
 func (h *Handler) verifyRotationStart(ctx context.Context, removerID, groupID, subjectID, startSignature string, currentGeneration int64) (sig []byte, keyEpoch uint64, rej removeRejection, msg string) {
-	sig, err := decodeBase64Field(startSignature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(startSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		return nil, 0, removeRejection{http.StatusBadRequest, "bad_signature"}, "rotation.startSignature: " + err.Error()
 	}
@@ -1010,7 +1014,7 @@ func (h *Handler) verifyRotationStart(ctx context.Context, removerID, groupID, s
 		return nil, 0, removeRejection{http.StatusInternalServerError, ""}, "could not start the rotation"
 	}
 	payload := crypto.RotationStartPayload(groupID, removerID, subjectID, currentGeneration+1)
-	if !crypto.VerifyRecord(remover.SigningPublicKey, crypto.ContextRotationStart, payload, sig) {
+	if !crypto.CompositeVerify(remover.SigningPublicKey, crypto.ContextRotationStart, payload, sig) {
 		return nil, 0, removeRejection{http.StatusBadRequest, "bad_signature"}, "rotation.startSignature: does not verify against the caller's current signing key"
 	}
 	// keyEpoch is the starter's KeyEpoch, which the start's own re-wrap records
@@ -1074,7 +1078,7 @@ func (h *Handler) buildRemoveDemotion(ctx context.Context, removerID, groupID, s
 	if msg, refused := grantorDatedTooLate(day, currentRef, removerID, "this removal"); refused {
 		return nil, removeRejection{http.StatusConflict, "remover_granted_today"}, msg
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		return nil, removeRejection{http.StatusBadRequest, "bad_signature"}, "signature: " + err.Error()
 	}
@@ -1084,7 +1088,7 @@ func (h *Handler) buildRemoveDemotion(ctx context.Context, removerID, groupID, s
 		return nil, removeRejection{http.StatusInternalServerError, ""}, "could not remove member"
 	}
 	payload := crypto.RoleGrantPayload(groupID, subjectID, models.RoleMember, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.VerifyRecord(remover.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.CompositeVerify(remover.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		return nil, removeRejection{http.StatusBadRequest, "bad_signature"}, "signature: does not verify against the caller's current signing key"
 	}
 	return &db.RemoveDemotion{GrantSortKey: req.GrantSortKey, SigningPublicKey: remover.SigningPublicKey, Signature: sig}, removeRejection{}, ""

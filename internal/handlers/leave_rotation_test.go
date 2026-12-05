@@ -21,7 +21,7 @@ import (
 // naming themselves for generation gen.
 func leaveRotation(t *testing.T, leaver registeredUser, gid string, gen int64) *leaveRotationRequest {
 	t.Helper()
-	sig, err := crypto.Sign(leaver.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, leaver.userID, leaver.userID, gen))
+	sig, err := crypto.CompositeSign(leaver.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, leaver.userID, leaver.userID, gen))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestLeaveRotatingGroupRejectsBadRotation(t *testing.T) {
 	wrongSigner := leaveRotation(t, carol, gid, 1)
 	wrongSigner.StartSignature = leaveRotation(t, other, gid, 1).StartSignature
 	namesSomeoneElse := leaveRotation(t, carol, gid, 1)
-	sig, _ := crypto.Sign(carol.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, carol.userID, dave.userID, 1))
+	sig, _ := crypto.CompositeSign(carol.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, carol.userID, dave.userID, 1))
 	namesSomeoneElse.StartSignature = base64.StdEncoding.EncodeToString(sig)
 	notASignature := leaveRotation(t, carol, gid, 1)
 	notASignature.StartSignature = "!!!"

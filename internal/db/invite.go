@@ -55,7 +55,7 @@ type CreateInviteInput struct {
 
 	InviterUserID           string
 	InviterSigningPublicKey []byte
-	// CreationSignature is crypto.Sign(inviterPriv, ContextInvite,
+	// CreationSignature is crypto.CompositeSign(inviterKey, ContextInvite,
 	// crypto.InviteCreationPayload(inviteID, groupID, inviterSigningPublicKey,
 	// expiresAt)). This package does not verify it -- see CreateInvite's own
 	// doc comment for why that belongs in the handler, matching every other
@@ -351,7 +351,7 @@ type AcceptInviteInput struct {
 	InvitedUserID            string
 	InvitedEd25519PublicKey  []byte
 	InvitedWrappingPublicKey []byte
-	// AcceptanceSignature is crypto.Sign(inviteePriv, ContextInvite,
+	// AcceptanceSignature is crypto.CompositeSign(inviteeKey, ContextInvite,
 	// crypto.InviteAcceptancePayload(inviteID, invitedEd25519PublicKey,
 	// invitedWrappingPublicKey)). Verified by the handler before this call,
 	// alongside CreationSignature -- see AcceptInvite's own doc comment.

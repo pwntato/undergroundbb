@@ -64,7 +64,7 @@ func signedComment(t *testing.T, gid string, author registeredUser, o copts) cre
 		signedCt = o.signedCt
 	}
 	payload := crypto.SignedPayload(author.userID, gid, "CMT#"+signedPath, uint64(o.generation), o.signedDay, signedCt)
-	sig, err := crypto.Sign(o.signer.signPriv, crypto.ContextComment, payload)
+	sig, err := crypto.CompositeSign(o.signer.signKey, crypto.ContextComment, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestCreateCommentRefusesWhatItShould(t *testing.T) {
 		{"signed as a post", cookie, pid, func() createCommentRequest {
 			r := signedComment(t, gid, owner, copts{})
 			payload := crypto.SignedPayload(owner.userID, gid, "CMT#0001", 0, r.SignedDay, mustDecode(t, r.Ciphertext))
-			sig, _ := crypto.Sign(owner.signPriv, crypto.ContextPost, payload)
+			sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextPost, payload)
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 			return r
 		}(), http.StatusBadRequest, "bad_signature"},

@@ -25,9 +25,7 @@ import (
 // it was registered under, so tests can produce genuine signatures.
 //
 //   - signKey is the composite signing key; signPub is its public key, the
-//     account's SigningPublicKey. Login and rotate-keys sign with signKey.
-//   - signPriv is signKey's Ed25519 half, which every other signed record
-//     still uses until #407 (see crypto.VerifyRecord).
+//     account's SigningPublicKey. Every signed record is signed with signKey.
 //   - wrapPub is the account's X-Wing WrappingPublicKey. Tests sign over it
 //     (crypto.InviteAcceptancePayload and friends), so the handlers' checks
 //     compare real signatures against the exact bytes GetUserByID reads back.
@@ -36,7 +34,6 @@ type registeredUser struct {
 	userID   string
 	signKey  *crypto.CompositeSigningKey
 	signPub  []byte
-	signPriv ed25519.PrivateKey
 	wrapKey  *crypto.XWingKey
 	wrapPub  []byte
 }
@@ -44,7 +41,7 @@ type registeredUser struct {
 func registerTestUser(t *testing.T, h *Handler) registeredUser {
 	t.Helper()
 	id := newTestIdentity()
-	pub, priv, wrapPub := id.sign.PublicKey, id.sign.Ed25519PrivateKey(), id.wrap.PublicKey
+	pub, wrapPub := id.sign.PublicKey, id.wrap.PublicKey
 
 	username := randomUsername(t)
 	req := validRegisterRequest(username)
@@ -60,7 +57,7 @@ func registerTestUser(t *testing.T, h *Handler) registeredUser {
 		t.Fatalf("decoding register response: %v", err)
 	}
 
-	return registeredUser{username: username, userID: resp.UserID, signKey: id.sign, signPub: pub, signPriv: priv, wrapKey: id.wrap, wrapPub: wrapPub}
+	return registeredUser{username: username, userID: resp.UserID, signKey: id.sign, signPub: pub, wrapKey: id.wrap, wrapPub: wrapPub}
 }
 
 func doChallenge(t *testing.T, h *Handler, username string) *httptest.ResponseRecorder {

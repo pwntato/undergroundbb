@@ -76,7 +76,7 @@ func doListMembers(t *testing.T, h *Handler, cookie *http.Cookie, groupID, query
 func signedRoleRequest(t *testing.T, grantor registeredUser, groupID, subjectID, role, grantorRef string) changeRoleRequest {
 	t.Helper()
 	sk := testGrantSortKey(t, subjectID, time.Now())
-	sig, err := crypto.Sign(grantor.signPriv, crypto.ContextRoleGrant, crypto.RoleGrantPayload(groupID, subjectID, role, sk, grantorRef))
+	sig, err := crypto.CompositeSign(grantor.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(groupID, subjectID, role, sk, grantorRef))
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestChangeRoleRejections(t *testing.T) {
 	}
 	back := signedRoleRequest(t, owner, gid, target.userID, "member", root)
 	back.GrantSortKey = ok.GrantSortKey // reuse the taken address
-	sig, _ := crypto.Sign(owner.signPriv, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, target.userID, "member", back.GrantSortKey, root))
+	sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, target.userID, "member", back.GrantSortKey, root))
 	back.Signature = base64.StdEncoding.EncodeToString(sig)
 	rec := doChangeRole(t, h, ownerCookie, gid, target.userID, back)
 	if rec.Code != http.StatusConflict {

@@ -16,7 +16,7 @@ import (
 // writes (#280): the generation and member key epoch of that wrap.
 func wrapFields(t *testing.T, wrapper registeredUser, gid, memberID string, gen int64, epoch uint64, reason, day string) wrapRecordFields {
 	t.Helper()
-	sig, err := crypto.Sign(wrapper.signPriv, crypto.ContextWrapRecord, crypto.WrapRecordPayload(gid, wrapper.userID, memberID, gen, epoch, reason, day))
+	sig, err := crypto.CompositeSign(wrapper.signKey, crypto.ContextWrapRecord, crypto.WrapRecordPayload(gid, wrapper.userID, memberID, gen, epoch, reason, day))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func withFields(b approveRewrapRequest, f wrapRecordFields) approveRewrapRequest
 // wrap-record fields: another context, so it must not verify.
 func rekeySigAsWrap(t *testing.T, wrapper registeredUser, gid, memberID, day string) wrapRecordFields {
 	t.Helper()
-	sig, err := crypto.Sign(wrapper.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, wrapper.userID, memberID, 1, crypto.RekeyReasonApproval))
+	sig, err := crypto.CompositeSign(wrapper.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, wrapper.userID, memberID, 1, crypto.RekeyReasonApproval))
 	if err != nil {
 		t.Fatal(err)
 	}

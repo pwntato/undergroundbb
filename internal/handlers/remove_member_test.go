@@ -193,7 +193,7 @@ func TestRemoveMemberRejections(t *testing.T) {
 
 	good := func() removeMemberRequest { return removalGrant(t, owner, gid, adm.userID, ref) }
 	wrongRole := good()
-	sig, _ := crypto.Sign(owner.signPriv, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, adm.userID, "admin", wrongRole.GrantSortKey, ref))
+	sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextRoleGrant, crypto.RoleGrantPayload(gid, adm.userID, "admin", wrongRole.GrantSortKey, ref))
 	wrongRole.Signature = base64.StdEncoding.EncodeToString(sig)
 	forged := removalGrant(t, stranger, gid, adm.userID, ref)
 	stale := removalGrant(t, owner, gid, adm.userID, "GRANT#"+owner.userID+"#2020-01-01#0000000000000000")
@@ -250,7 +250,7 @@ func TestRemoveMemberRejections(t *testing.T) {
 // signs the rotation start naming subjectID, as the browser does (#178).
 func rotationBody(t *testing.T, remover registeredUser, gid, subjectID string, gen int64) *removeRotationRequest {
 	t.Helper()
-	sig, err := crypto.Sign(remover.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, remover.userID, subjectID, gen))
+	sig, err := crypto.CompositeSign(remover.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, remover.userID, subjectID, gen))
 	if err != nil {
 		t.Fatal(err)
 	}

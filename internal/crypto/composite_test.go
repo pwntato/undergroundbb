@@ -124,7 +124,8 @@ func TestCompositeNeedsBothHalves(t *testing.T) {
 
 // TestCompositeHalfIsNotALegacySignature checks the domain separation: the
 // Ed25519 half of a composite signature does not verify as an ordinary
-// Ed25519 signature (Verify) over the same context and message.
+// Ed25519 signature over the same context and message (ctx || 0x00 ||
+// message, the form records were signed in before #407).
 func TestCompositeHalfIsNotALegacySignature(t *testing.T) {
 	k := mustCompositeKey(t)
 	msg := []byte("payload")
@@ -133,7 +134,8 @@ func TestCompositeHalfIsNotALegacySignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	edPub := ed25519.PublicKey(k.PublicKey[:ed25519.PublicKeySize])
-	if Verify(edPub, ContextPost, msg, sig[:ed25519.SignatureSize]) {
+	legacy := append(append([]byte(ContextPost), 0x00), msg...)
+	if ed25519.Verify(edPub, legacy, sig[:ed25519.SignatureSize]) {
 		t.Fatal("the Ed25519 half verified as a plain signature")
 	}
 	if !ed25519.Verify(edPub, CompositeMessage(ContextPost, msg), sig[:ed25519.SignatureSize]) {

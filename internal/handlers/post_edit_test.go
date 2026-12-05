@@ -52,7 +52,7 @@ func postEditAtGeneration(t *testing.T, pid string, signer registeredUser, gener
 	t.Helper()
 	gid, sortKey, _ := idgen.ParsePostID(pid)
 	payload := crypto.SignedPayload(signer.userID, gid, sortKey, uint64(generation), signedDay, ct)
-	sig, err := crypto.Sign(signer.signPriv, crypto.ContextPost, payload)
+	sig, err := crypto.CompositeSign(signer.signKey, crypto.ContextPost, payload)
 	if err != nil {
 		t.Fatal(err)
 	}

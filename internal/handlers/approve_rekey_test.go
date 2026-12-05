@@ -11,7 +11,7 @@ import (
 
 func approveRekeyBody(t *testing.T, admin registeredUser, gid, memberID string, gen int64, reason string, kep uint64) approveRekeyRequest {
 	t.Helper()
-	sig, err := crypto.Sign(admin.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, admin.userID, memberID, gen, reason))
+	sig, err := crypto.CompositeSign(admin.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, admin.userID, memberID, gen, reason))
 	if err != nil {
 		t.Fatal(err)
 	}
