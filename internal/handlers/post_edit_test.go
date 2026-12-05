@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/pwntato/undergroundbb/internal/config"
 	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/db"
 	"github.com/pwntato/undergroundbb/internal/idgen"
@@ -274,6 +275,34 @@ func TestEditsHaveRoomForTheTimeTheyWereMade(t *testing.T) {
 	// A NEW item gets no such room.
 	if rec := doComment(t, h, cookie, pid, signedComment(t, gid, owner, copts{path: "0002", ctLen: h.commentCiphertextLimit() + 1})); rec.Code != 400 {
 		t.Errorf("a new comment one byte over its own limit: %d, want 400", rec.Code)
+	}
+}
+
+// #407: an edit's request-body cap must leave room for the composite
+// signature. With the default sizes the cap's slack hides a missing
+// allowance, so this runs at small configured caps, where it would not.
+func TestEditsAtTheLimitFitUnderSmallConfiguredCaps(t *testing.T) {
+	cfg := config.FromEnv()
+	cfg.MaxPostTitleBytes, cfg.MaxPostBodyBytes, cfg.MaxCommentBytes = 10, 20, 10
+	h := New(cfg, testDB(t))
+	owner, cookie := loggedInUser(t, h)
+	gid := createPrivateGroup(t, h, owner, cookie)
+	post, _ := signedPost(t, gid, owner, postOpts{ctLen: h.postCiphertextLimit()})
+	if rec := doPost(t, h, cookie, gid, post); rec.Code != http.StatusCreated {
+		t.Fatalf("post: %d %s", rec.Code, rec.Body.String())
+	}
+	pid := pidOf(gid, post.SortKey)
+	if rec := doComment(t, h, cookie, pid, signedComment(t, gid, owner, copts{path: "0001", ctLen: h.commentCiphertextLimit()})); rec.Code != http.StatusCreated {
+		t.Fatalf("comment: %d %s", rec.Code, rec.Body.String())
+	}
+
+	edit := postEdit(t, pid, owner, today(), nonceOf(20), bytes.Repeat([]byte{1}, h.postEditCiphertextLimit()))
+	if rec := doPostAt(t, h, http.MethodPut, cookie, pid, edit); rec.Code != http.StatusOK {
+		t.Errorf("post edit at the limit: %d %s", rec.Code, rec.Body.String())
+	}
+	req := edited(signedComment(t, gid, owner, copts{path: "0001", ctLen: h.commentEditCiphertextLimit()}))
+	if rec := doCommentAt(t, h, http.MethodPut, cookie, pid, "0001", req); rec.Code != http.StatusOK {
+		t.Errorf("comment edit at the limit: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
