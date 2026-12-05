@@ -34,14 +34,17 @@ describe('recordSigningKey / verifyRecord', () => {
     )
   })
 
-  it('refuses a composite key with a small-order Ed25519 half', () => {
+  it('refuses a composite key with a small-order Ed25519 half, which would verify a forgery', () => {
     const k = generateCompositeSigningKey()
     const bad = Uint8Array.from(k.publicKey)
     bad.fill(0, 0, 32)
     bad[0] = 1 // the identity point
-    const msg = enc('record')
-    const sig = ed25519.sign(recordSigningKey(k), ed25519.SigningContext.Post, msg)
-    expect(verifyRecord(bad, ed25519.SigningContext.Post, msg, sig)).toBe(false)
+    // R = the identity point, S = 0: valid for ANY message under the identity key.
+    const forged = new Uint8Array(64)
+    forged[0] = 1
+    const msg = enc('anything at all')
+    expect(ed25519.verify(bad.subarray(0, 32), ed25519.SigningContext.Post, msg, forged)).toBe(true)
+    expect(verifyRecord(bad, ed25519.SigningContext.Post, msg, forged)).toBe(false)
   })
 })
 
