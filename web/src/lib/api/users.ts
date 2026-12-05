@@ -81,6 +81,9 @@ async function postBatch(chunk: readonly string[]): Promise<{ users?: readonly U
   return (await readJSON(res)) as { users?: readonly UserProjection[] }
 }
 
+/** Single reads getUsers runs at once to complete truncated key histories. */
+export const DETAIL_COMPLETION_CONCURRENCY = 4
+
 /**
  * The projections of every readable user among `ids`, keyed by id, in as few
  * requests as the cap allows (a 1,000-member roster is 10, not 1,000). Never
@@ -92,8 +95,57 @@ async function postBatch(chunk: readonly string[]): Promise<{ users?: readonly U
  * again", so a chunk that gets one is retried once before its ids are given up
  * on. `onError` receives the reason a chunk failed outright (after that retry),
  * for callers that can tell the user why; ids absent without it were unknown.
+ *
+ * Every projection returned carries its user's whole superseded-key list: a
+ * batch entry cut short (keyHistoryTruncated, a user with more than eight
+ * rotations) is replaced by the single read, and left out if that read fails.
  */
 export async function getUsers(
+  ids: readonly string[],
+  onError?: (err: unknown) => void,
+): Promise<ReadonlyMap<string, UserProjection>> {
+  const found = await getUsersBatch(ids, onError)
+  const out = new Map(found)
+  const truncated = [...found].filter(([, u]) => keyHistoryTruncated(u)).map(([id]) => id)
+  const complete = async (id: string): Promise<void> => {
+    try {
+      const detail = await getUserDetail(id)
+      if (detail.userId !== id || keyHistoryTruncated(detail))
+        throw new ApiError(0, 'malformed response')
+      const { keyChanges: _, ...projection } = detail
+      out.set(id, projection)
+    } catch (err) {
+      // An incomplete key list would make an old signature or a pin look
+      // wrong, so the user is left out (unreadable) instead.
+      out.delete(id)
+      onError?.(err)
+    }
+  }
+  // A few at a time: a roster of long-rotated users is otherwise N reads of up
+  // to ~1.3 MB each one after another, and all at once is N in flight.
+  for (let i = 0; i < truncated.length; i += DETAIL_COMPLETION_CONCURRENCY) {
+    await Promise.all(truncated.slice(i, i + DETAIL_COMPLETION_CONCURRENCY).map(complete))
+  }
+  return out
+}
+
+/**
+ * Whether a projection's superseded keys are fewer than its rotations: the
+ * batch read serves only the most recent (db.RowSupersededKeys, #407), and
+ * getUserDetail serves them all.
+ */
+export function keyHistoryTruncated(u: UserProjection): boolean {
+  return u.supersededSigningKeys.length < u.keyEpoch
+}
+
+/**
+ * getUsers without completing key histories: a projection's
+ * supersededSigningKeys may hold only the most recent keys
+ * (keyHistoryTruncated). For callers that need only names, the current keys
+ * or the deleted flag; anything that checks a signature or a pin uses
+ * getUsers.
+ */
+export async function getUsersBatch(
   ids: readonly string[],
   onError?: (err: unknown) => void,
 ): Promise<ReadonlyMap<string, UserProjection>> {

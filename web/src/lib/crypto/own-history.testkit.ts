@@ -4,7 +4,7 @@
 
 import { bytesToBase64 } from './base64.js'
 import { compositeSign } from './composite.js'
-import { SigningContext } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { fixedWrappingPublicKey, type TestSigningKey } from './identity.testkit.js'
 import { keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 import type { WireKeyChange, WireKeyChangeRoster } from './own-history.js'
@@ -60,8 +60,8 @@ export function makeKeyChange(opts: {
       newSigningPublicKey: b64(opts.to.publicKey),
       newWrappingPublicKey: b64(wrapNew),
       rosterDigest: b64(digest),
-      oldSignature: b64(compositeSign(opts.from.composite, SigningContext.KeyRotation, payload)),
-      newSignature: b64(compositeSign(opts.to.composite, SigningContext.KeyRotation, payload)),
+      oldSignature: b64(compositeSign(opts.from, SigningContext.KeyRotation, payload)),
+      newSignature: b64(compositeSign(opts.to, SigningContext.KeyRotation, payload)),
     },
     roster: { keyEpoch: opts.epoch, roster: (opts.served ?? listed).map(b64) },
   }

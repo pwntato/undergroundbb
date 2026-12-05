@@ -93,7 +93,7 @@ func signedRotation(t *testing.T, user registeredUser, o rotateOpts) rotation {
 		roster = append(roster, pinB64(e))
 	}
 	next := user
-	next.signKey, next.signPub, next.signPriv, next.wrapPub = o.newSignKey, o.newSignKey.PublicKey, o.newSignKey.Ed25519PrivateKey(), o.newWrap
+	next.signKey, next.signPub, next.wrapPub = o.newSignKey, o.newSignKey.PublicKey, o.newWrap
 	next.wrapKey = nil // only the public key is known for a rotation's new wrapping key
 	return rotation{
 		req: rotateKeysRequest{

@@ -60,6 +60,8 @@ func TestReadmitEndpoint(t *testing.T) {
 	bySomeoneElse := readmitBody(t, h, bob, gid, dave, 0) // signed by bob, sent by the owner
 	bySomeoneElse.InviterGrantRef = ok.InviterGrantRef
 	forOtherKeys := readmitBody(t, h, owner, gid, carol, 0) // signed over carol's keys, sent for dave
+	brokenMLDSA := ok
+	brokenMLDSA.Signature = breakMLDSAHalf(t, ok.Signature)
 
 	for name, tc := range map[string]struct {
 		cookie  *http.Cookie
@@ -77,6 +79,7 @@ func TestReadmitEndpoint(t *testing.T) {
 		"stale grant ref":              {ownerCookie, dave.userID, staleRef, http.StatusConflict},
 		"day out of tolerance":         {ownerCookie, dave.userID, badDay, http.StatusBadRequest},
 		"signed by someone else":       {ownerCookie, dave.userID, bySomeoneElse, http.StatusBadRequest},
+		"ML-DSA half broken":           {ownerCookie, dave.userID, brokenMLDSA, http.StatusBadRequest},
 		"signed over another's keys":   {ownerCookie, dave.userID, forOtherKeys, http.StatusBadRequest},
 		"admin without a stored grant": {bobCookie, dave.userID, readmitBody(t, h, bob, gid, dave, 0), http.StatusConflict},
 	} {

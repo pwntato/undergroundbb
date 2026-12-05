@@ -166,9 +166,15 @@ func (c *Client) ListDesignations(ctx context.Context, groupID, afterSortKey str
 		return nil, "", fmt.Errorf("db: unmarshal designations: %w", err)
 	}
 	next := ""
-	if len(rows) > limit {
+	switch {
+	case len(rows) > limit:
 		rows = rows[:limit]
 		next = rows[limit-1].SK
+	case len(out.LastEvaluatedKey) > 0 && len(rows) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = rows[len(rows)-1].SK
 	}
 	return rows, next, nil
 }

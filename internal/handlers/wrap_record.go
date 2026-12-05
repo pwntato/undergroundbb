@@ -50,7 +50,7 @@ func (h *Handler) wrapRecord(r *http.Request, f wrapRecordFields, groupID, wrapp
 		}
 		return nil, &wrapRecordProblem{message: "wrapDay: must be today's UTC date (YYYY-MM-DD)"}, nil
 	}
-	sig, err := decodeBase64Field(f.WrapSignature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(f.WrapSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		return nil, &wrapRecordProblem{message: "wrapSignature: " + err.Error(), code: "bad_signature"}, nil
 	}
@@ -59,7 +59,7 @@ func (h *Handler) wrapRecord(r *http.Request, f wrapRecordFields, groupID, wrapp
 		return nil, nil, err
 	}
 	payload := crypto.WrapRecordPayload(groupID, wrapperID, memberID, generation, keyEpoch, reason, f.WrapDay)
-	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextWrapRecord, payload, sig) {
+	if !crypto.CompositeVerify(self.SigningPublicKey, crypto.ContextWrapRecord, payload, sig) {
 		return nil, &wrapRecordProblem{message: "wrapSignature: does not verify against the caller's current signing key", code: "bad_signature"}, nil
 	}
 	return &db.WrapRecord{WrapperUserID: wrapperID, Reason: reason, Day: f.WrapDay, Signature: sig}, nil, nil

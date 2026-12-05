@@ -86,9 +86,15 @@ func (c *Client) ListVerifications(ctx context.Context, verifierID, afterVerifie
 		return nil, "", fmt.Errorf("db: unmarshal verifications: %w", err)
 	}
 	next := ""
-	if len(vs) > limit {
+	switch {
+	case len(vs) > limit:
 		vs = vs[:limit]
 		next = vs[limit-1].SK[len("VERIFIED#"):]
+	case len(out.LastEvaluatedKey) > 0 && len(vs) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey. Large rows can fill a page short of limit+1 items;
+		// without this the caller would take the short page for the end.
+		next = vs[len(vs)-1].SK[len("VERIFIED#"):]
 	}
 	return vs, next, nil
 }

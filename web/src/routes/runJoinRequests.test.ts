@@ -4,7 +4,8 @@ import type { GroupDetail } from '@/lib/api/groups'
 import type { JoinRequestEntry } from '@/lib/api/joinRequests'
 import type { UserProjection } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
@@ -19,7 +20,7 @@ import {
   type JoinApprovalDeps,
   type RequestToJoinDeps,
 } from './runJoinRequests'
-import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const SELF = '22222222-2222-4222-8222-222222222222'
@@ -33,7 +34,7 @@ const own = testSigningKey()
 const ownPub = bytesToBase64(own.publicKey)
 
 interface Person {
-  readonly signing: ed25519.SigningKey
+  readonly signing: CompositeSigningKey
   readonly edB64: string
   readonly xB64: string
   readonly xRaw: Uint8Array
@@ -52,15 +53,15 @@ function person(): Person {
 function entryFor(p: Person, over: Partial<JoinRequestEntry> = {}): JoinRequestEntry {
   const requestId = over.requestId ?? REQUEST_ID
   const userId = over.userId ?? REQUESTER
-  const sig = ed25519.sign(
+  const sig = compositeSign(
     p.signing,
-    ed25519.SigningContext.JoinRequest,
+    SigningContext.JoinRequest,
     joinRequestPayload(requestId, GROUP, userId, p.signing.publicKey, p.xRaw),
   )
   return {
     userId,
     requestId,
-    ed25519PublicKey: p.edB64,
+    signingPublicKey: p.edB64,
     wrappingPublicKey: p.xB64,
     signature: bytesToBase64(sig),
     day: DAY,
@@ -83,9 +84,9 @@ function served(p: Person, over: Partial<UserProjection> = {}): UserProjection {
 /** A pin the approver saved of `p`, signed by the approver. */
 function pinOf(p: Person, keyEpoch = 0): PinRecord {
   const signedDay = '2026-11-01'
-  const sig = ed25519.sign(
+  const sig = compositeSign(
     own,
-    ed25519.SigningContext.Pin,
+    SigningContext.Pin,
     pinPayload(SELF, REQUESTER, own.publicKey, p.xRaw, [p.signing.publicKey], keyEpoch, signedDay),
   )
   return {
@@ -149,9 +150,9 @@ describe('runRequestToJoin', () => {
       newRequestId: () => REQUEST_ID,
       signJoinRequest: async (req) => ({
         signature: bytesToBase64(
-          ed25519.sign(
+          compositeSign(
             requester.signing,
-            ed25519.SigningContext.JoinRequest,
+            SigningContext.JoinRequest,
             joinRequestPayload(
               req.requestId,
               req.groupId,
@@ -295,6 +296,18 @@ describe('prepareJoinApproval', () => {
     expect(out).toMatchObject({ ok: true, firstSight: false })
   })
 
+  it('refuses a broken ML-DSA half under a valid Ed25519 half (#407)', async () => {
+    const p = person()
+    const deps = approvalDeps(p)
+    const entry = entryFor(p)
+    const broken = { ...entry, signature: breakMLDSAHalf(entry.signature) }
+    expect(await prepareJoinApproval(deps, GROUP, broken)).toMatchObject({
+      ok: false,
+      kind: 'badSignature',
+    })
+    expect(deps.getUsers).not.toHaveBeenCalled()
+  })
+
   it('refuses a signature made by someone else, before reading anything about them', async () => {
     const p = person()
     const impostor = person()
@@ -426,7 +439,7 @@ describe('runApproveJoinRequest', () => {
       expect.objectContaining({
         groupId: GROUP,
         subjectUserId: REQUESTER,
-        subjectEd25519PublicKey: p.edB64,
+        subjectSigningPublicKey: p.edB64,
         subjectWrappingPublicKey: p.xB64,
         inviteId: REQUEST_ID,
         inviterGrantRef: GRANT_REF,

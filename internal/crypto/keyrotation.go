@@ -8,8 +8,8 @@ import (
 
 // KeyRotationPayload builds the canonical byte string both signatures of a
 // key rotation cover -- see docs/DESIGN.md, "What a rotation writes." The old
-// Ed25519 key signs it to prove the caller holds the keys being replaced; the
-// new Ed25519 key signs it to prove the caller holds the new private key, so
+// composite signing key signs it to prove the caller holds the keys being replaced; the
+// new composite signing key signs it to prove the caller holds the new private key, so
 // nobody can register a public key they cannot use or one lifted from another
 // user. Both sign under ContextKeyRotation.
 //

@@ -140,7 +140,7 @@ export async function revokeInvite(inviteId: string): Promise<void> {
 /**
  * The wire shape of POST /api/invites/{id}/accept -- issue #39, step 2. See
  * internal/handlers/invite.go's acceptInviteRequest for the server side.
- * Authenticated: the invitee's ed25519Pub/wrappingPub are read from their own
+ * Authenticated: the invitee's signingPub/wrappingPub are read from their own
  * session-authenticated PROFILE server-side, not sent in this request.
  */
 export interface AcceptInviteRequest {
@@ -188,7 +188,7 @@ export interface PendingInviteCompletion {
   readonly inviteId: string
   readonly groupId: string
   readonly invitedUserId: string
-  readonly invitedEd25519PublicKey: string
+  readonly invitedSigningPublicKey: string
   readonly invitedWrappingPublicKey: string
   readonly acceptanceSignature: string
   /** See AcceptInviteRequest.inviteMAC's own doc comment -- what completeInviteCrypto verifies before ever wrapping the group key. */

@@ -1,17 +1,12 @@
 package handlers
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/pwntato/undergroundbb/internal/config"
 	"github.com/pwntato/undergroundbb/internal/models"
@@ -95,48 +90,58 @@ func TestGetUserAuthAndNotFound(t *testing.T) {
 	}
 }
 
-// Key rotation (#62) does not exist yet, so the history is written directly.
+// TestGetUserServesSupersededKeys: after two real rotations the single read
+// serves both old keys, rebuilt from the KEYCHANGE# chain (#407), with the same
+// intervals the PROFILE row holds, and the batch read serves the same list
+// while it fits the row (db.RowSupersededKeys).
 func TestGetUserServesSupersededKeys(t *testing.T) {
-	h := New(config.FromEnv(), testDB(t))
-	target := registerTestUser(t, h)
-	_, cookie := loggedInUser(t, h)
+	h := noCooldown(t)
+	target, cookie := loggedInUser(t, h)
+	first := signedRotation(t, target, rotateOpts{})
+	if rec := doRotateKeys(t, h, cookie, first.req); rec.Code != http.StatusOK {
+		t.Fatalf("first rotation: %d %s", rec.Code, rec.Body.String())
+	}
+	second := signedRotation(t, first.next, rotateOpts{epoch: 1, credVersion: 2})
+	if rec := doRotateKeys(t, h, loginCookie(t, h, first.next), second.req); rec.Code != http.StatusOK {
+		t.Fatalf("second rotation: %d %s", rec.Code, rec.Body.String())
+	}
+	_, cookie = loggedInUser(t, h)
 
-	old := []models.SupersededKey{{PublicKey: []byte("old-key-one-32-bytes-long-000000"), From: "2026-01-01T00:00:00Z", Until: "2026-06-01T00:00:00Z"}}
-	list, err := attributevalue.Marshal(old)
+	stored, err := h.db.GetUserByID(t.Context(), target.userID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = rawDDB(t).UpdateItem(context.Background(), &dynamodb.UpdateItemInput{
-		TableName: aws.String(testTableName()),
-		Key: map[string]types.AttributeValue{
-			"PK": &types.AttributeValueMemberS{Value: "USER#" + target.userID},
-			"SK": &types.AttributeValueMemberS{Value: "PROFILE"},
-		},
-		UpdateExpression:          aws.String("SET SupersededSigningKeys = :k"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":k": list},
-	})
-	if err != nil {
-		t.Fatal(err)
+	want := make([]supersededKeyEntry, 0, len(stored.SupersededSigningKeys))
+	for _, k := range stored.SupersededSigningKeys {
+		want = append(want, supersededKeyEntry{PublicKey: base64.StdEncoding.EncodeToString(k.PublicKey), From: k.From, Until: k.Until})
+	}
+	if len(want) != 2 || want[0].PublicKey != base64.StdEncoding.EncodeToString(target.signPub) || want[1].PublicKey != base64.StdEncoding.EncodeToString(first.next.signPub) {
+		t.Fatalf("row's superseded keys = %+v, want the first and second keys", want)
 	}
 
 	var got userProjection
 	if err := json.Unmarshal(doGetUser(t, h, cookie, target.userID).Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.SupersededSigningKeys) != 1 ||
-		got.SupersededSigningKeys[0].PublicKey != base64.StdEncoding.EncodeToString(old[0].PublicKey) ||
-		got.SupersededSigningKeys[0].From != old[0].From || got.SupersededSigningKeys[0].Until != old[0].Until {
-		t.Errorf("superseded = %+v, want %+v", got.SupersededSigningKeys, old)
+	if !reflect.DeepEqual(got.SupersededSigningKeys, want) {
+		t.Errorf("single read superseded = %+v, want %+v", got.SupersededSigningKeys, want)
+	}
+	code, batch, body := doBatchUsers(t, h, cookie, []string{target.userID})
+	if code != http.StatusOK || len(batch.Users) != 1 {
+		t.Fatalf("batch: %d %s", code, body)
+	}
+	if !reflect.DeepEqual(batch.Users[0].SupersededSigningKeys, want) {
+		t.Errorf("batch superseded = %+v, want %+v", batch.Users[0].SupersededSigningKeys, want)
 	}
 }
 
 // KeyEpoch is plaintext and served (#62); an account that never rotated has no
 // attribute and reads as 0.
 func TestProjectUserServesKeyEpoch(t *testing.T) {
-	if got := projectUser("u", &models.User{}).KeyEpoch; got != 0 {
+	if got := projectUser("u", &models.User{}, nil).KeyEpoch; got != 0 {
 		t.Errorf("absent KeyEpoch served as %d, want 0", got)
 	}
-	if got := projectUser("u", &models.User{KeyEpoch: 2}).KeyEpoch; got != 2 {
+	if got := projectUser("u", &models.User{KeyEpoch: 2}, nil).KeyEpoch; got != 2 {
 		t.Errorf("KeyEpoch = %d, want 2", got)
 	}
 }

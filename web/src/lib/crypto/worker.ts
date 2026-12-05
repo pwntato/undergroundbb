@@ -65,6 +65,7 @@ import {
   sealPreferences as sealPreferencesPure,
 } from './preferences.js'
 import { base64ToBytes, base64UrlToBytes, bytesToBase64 } from './base64.js'
+import { runSignatureChecks } from './signature-check.js'
 import type {
   BeginKeyRotationRequest,
   ChangePasswordMaterial,
@@ -222,6 +223,9 @@ async function handle(req: WorkerRequest): Promise<void> {
       return
     case 'openComments':
       await openComments(req)
+      return
+    case 'checkSignatures':
+      post({ kind: 'checkSignaturesDone', id: req.id, result: runSignatureChecks(req.items) })
       return
     case 'sealReaction':
       await sealReaction(req)
@@ -522,7 +526,7 @@ function signReadmission(req: SignReadmissionRequest): void {
     keys,
     req.groupId,
     req.subjectUserId,
-    base64ToBytes(req.subjectEd25519PublicKey),
+    base64ToBytes(req.subjectSigningPublicKey),
     base64ToBytes(req.subjectWrappingPublicKey),
     req.inviteId,
     req.inviterGrantRef,
@@ -627,7 +631,7 @@ async function completeInvite(req: CompleteInviteRequest): Promise<void> {
     nonce: base64ToBytes(req.ownWrappedGroupKey.nonce),
     ciphertext: base64ToBytes(req.ownWrappedGroupKey.ciphertext),
   }
-  const invitedEd25519PublicKey = base64ToBytes(req.invitedEd25519PublicKey)
+  const invitedSigningPublicKey = base64ToBytes(req.invitedSigningPublicKey)
   const invitedWrappingPublicKey = base64ToBytes(req.invitedWrappingPublicKey)
   const inviteMAC = base64ToBytes(req.inviteMAC)
   const result = await completeInvitePure(
@@ -637,7 +641,7 @@ async function completeInvite(req: CompleteInviteRequest): Promise<void> {
     ownWrappedGroupKey,
     req.ownGeneration,
     req.invitedUserId,
-    invitedEd25519PublicKey,
+    invitedSigningPublicKey,
     invitedWrappingPublicKey,
     inviteMAC,
     req.inviterGrantRef,

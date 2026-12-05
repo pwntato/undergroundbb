@@ -11,7 +11,7 @@ import (
 
 func approveRekeyBody(t *testing.T, admin registeredUser, gid, memberID string, gen int64, reason string, kep uint64) approveRekeyRequest {
 	t.Helper()
-	sig, err := crypto.Sign(admin.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, admin.userID, memberID, gen, reason))
+	sig, err := crypto.CompositeSign(admin.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, admin.userID, memberID, gen, reason))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,10 +68,13 @@ func TestApproveRekeyStartsARotationAndWrapsTheApprovedMember(t *testing.T) {
 	staleEpoch := approveRekeyBody(t, owner, gid, carol.userID, 1, crypto.RekeyReasonApproval, 0)
 	badKey := ok
 	badKey.MemberWrappedKey.Nonce = "AA=="
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 
 	wantApproveRekey(t, doApproveRekey(t, h, nil, gid, carol.userID, ok), http.StatusUnauthorized, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, selfReason), http.StatusBadRequest, "bad_signature")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, otherMember), http.StatusBadRequest, "bad_signature")
+	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, brokenMLDSA), http.StatusBadRequest, "bad_signature")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, wrongGen), http.StatusBadRequest, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, carol.userID, badKey), http.StatusBadRequest, "")
 	wantApproveRekey(t, doApproveRekey(t, h, ownerCookie, gid, owner.userID, approveRekeyBody(t, owner, gid, owner.userID, 1, crypto.RekeyReasonApproval, 1)), http.StatusBadRequest, "")

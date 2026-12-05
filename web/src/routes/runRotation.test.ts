@@ -18,7 +18,8 @@ import type {
 } from '@/lib/api/groups'
 import type { UserDetail, UserProjection } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { sign, SigningContext } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign, compositeVerify } from '@/lib/crypto/composite'
 import type { AdmissionRecord } from '@/lib/crypto/admission'
 import type { GrantAnchor, GrantRecord } from '@/lib/crypto/grant-chain'
 import {
@@ -45,6 +46,7 @@ import { CLOCK_SKEW_MESSAGE } from './replyState'
 import { approveFailureMessage, prepareApprove, runApprove, type ApproveDeps } from './runApprove'
 import { base64ToBytes } from '@/lib/crypto/base64'
 import {
+  breakMLDSAHalf,
   fixedWrappingPublicKey,
   testSigningKey,
   type TestSigningKey as SigningKey,
@@ -95,7 +97,7 @@ function pinFor(p: Person, overrideWrapping?: Uint8Array, keyEpoch = 0): PinReco
     signingPublicKeys: [b64(p.signing.publicKey)],
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64(me.publicKey),
-    signature: b64(sign(me, SigningContext.Pin, payload)),
+    signature: b64(compositeSign(me, SigningContext.Pin, payload)),
     keyEpoch,
     signedDay: '2026-10-21',
   }
@@ -133,7 +135,7 @@ function startMarker(
   return {
     ...base,
     removedUserId: removed,
-    startSignature: b64(sign(o.signer ?? me, SigningContext.RotationStart, payload)),
+    startSignature: b64(compositeSign(o.signer ?? me, SigningContext.RotationStart, payload)),
   }
 }
 
@@ -166,7 +168,7 @@ function removalLink(
     ...base,
     removerUserId: remover,
     removedUserId: removed,
-    startSignature: b64(sign(o.signer ?? me, SigningContext.RotationStart, payload)),
+    startSignature: b64(compositeSign(o.signer ?? me, SigningContext.RotationStart, payload)),
   }
 }
 
@@ -207,7 +209,9 @@ function rekeyMarker(
   )
   return {
     ...base,
-    startSignature: b64(sign(o.signer ?? me, o.context ?? SigningContext.RotationRekey, payload)),
+    startSignature: b64(
+      compositeSign(o.signer ?? me, o.context ?? SigningContext.RotationRekey, payload),
+    ),
   }
 }
 
@@ -248,7 +252,7 @@ function rekeyLink(
     removerUserId: admin,
     rekeyedUserId: rekeyed,
     rekeyReason: o.reason ?? 'self',
-    startSignature: b64(sign(o.signer ?? me, SigningContext.RotationRekey, payload)),
+    startSignature: b64(compositeSign(o.signer ?? me, SigningContext.RotationRekey, payload)),
   }
 }
 
@@ -299,12 +303,12 @@ function admissionOf(
     inviteeUserId: p.id,
     inviterUserId: inviter,
     inviteId,
-    inviteeEd25519PublicKey: b64(ed),
+    inviteeSigningPublicKey: b64(ed),
     inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
     generation: o.generation ?? 0,
-    signature: b64(sign(o.key ?? me, SigningContext.Admission, payload)),
+    signature: b64(compositeSign(o.key ?? me, SigningContext.Admission, payload)),
   }
 }
 
@@ -344,7 +348,7 @@ class Fake {
     creatorUserId: ME,
     creatorSigningPublicKey: b64(me.publicKey),
     trustAnchorSignature: b64(
-      sign(me, SigningContext.TrustAnchor, trustAnchorPayload(ME, me.publicKey, GROUP)),
+      compositeSign(me, SigningContext.TrustAnchor, trustAnchorPayload(ME, me.publicKey, GROUP)),
     ),
     rootGrantSortKey: ROOT_REF,
   }
@@ -355,7 +359,11 @@ class Fake {
       grantedRole: 'admin',
       grantorUserId: ME,
       signature: b64(
-        sign(me, SigningContext.RoleGrant, roleGrantPayload(GROUP, ME, 'admin', ROOT_REF, '')),
+        compositeSign(
+          me,
+          SigningContext.RoleGrant,
+          roleGrantPayload(GROUP, ME, 'admin', ROOT_REF, ''),
+        ),
       ),
     },
   ]
@@ -436,7 +444,7 @@ class Fake {
       creatorUserId: creator.id,
       creatorSigningPublicKey: b64(creatorKey.publicKey),
       trustAnchorSignature: b64(
-        sign(
+        compositeSign(
           creatorKey,
           SigningContext.TrustAnchor,
           trustAnchorPayload(creator.id, creatorKey.publicKey, GROUP),
@@ -450,7 +458,7 @@ class Fake {
       grantedRole: 'admin',
       grantorUserId: creator.id,
       signature: b64(
-        sign(
+        compositeSign(
           creatorKey,
           SigningContext.RoleGrant,
           roleGrantPayload(GROUP, creator.id, 'admin', rootRef, ''),
@@ -465,7 +473,7 @@ class Fake {
       grantorUserId: creator.id,
       grantorGrantRef: rootRef,
       signature: b64(
-        sign(
+        compositeSign(
           creatorKey,
           SigningContext.RoleGrant,
           roleGrantPayload(GROUP, ME, 'admin', myRef, rootRef),
@@ -702,7 +710,7 @@ class Fake {
           link: { nonce: 'new-link-n', ciphertext: 'new-link-c' },
           removerWrappedKey: { kemCiphertext: 'ne', nonce: 'nn', ciphertext: 'nc' },
           startSignature: b64(
-            sign(
+            compositeSign(
               me,
               SigningContext.RotationStart,
               rotationStartPayload(GROUP, ME, req.subjectUserId, generation),
@@ -1139,6 +1147,14 @@ describe('runRotation', () => {
         'does not verify',
       ],
       [
+        'a link has a broken ML-DSA half (#407)',
+        (f) => {
+          const l = removalLink(0)
+          f.links = [{ ...l, startSignature: breakMLDSAHalf(l.startSignature!) }]
+        },
+        'does not verify',
+      ],
+      [
         'a link names someone else than the signature covers',
         (f) => (f.links = [removalLink(0, { signedFor: { removed: 'someone-else' } })]),
         'does not verify',
@@ -1280,7 +1296,7 @@ describe('runRotation', () => {
         grantorUserId: f.anchor.creatorUserId,
         grantorGrantRef: f.anchor.rootGrantSortKey,
         signature: b64(
-          sign(
+          compositeSign(
             creatorKey,
             SigningContext.RoleGrant,
             roleGrantPayload(GROUP, ME, 'member', demoteRef, f.anchor.rootGrantSortKey),
@@ -1305,7 +1321,7 @@ describe('runRotation', () => {
         grantorUserId: f.anchor.creatorUserId,
         grantorGrantRef: f.anchor.rootGrantSortKey,
         signature: b64(
-          sign(
+          compositeSign(
             creatorKey,
             SigningContext.RoleGrant,
             roleGrantPayload(GROUP, ME, 'member', demoteRef, f.anchor.rootGrantSortKey),
@@ -1423,7 +1439,7 @@ describe('runRotation', () => {
       f.pins.set(p.id, {
         ...pinFor(next, undefined, 1),
         signingPublicKeys: keys.map(b64),
-        signature: b64(sign(me, SigningContext.Pin, payload)),
+        signature: b64(compositeSign(me, SigningContext.Pin, payload)),
       })
       const out = await runRotation(f.deps(), GROUP)
       expect(out).toEqual({ status: 'completed', rewrapped: 1 })
@@ -1600,6 +1616,13 @@ describe('runRotation', () => {
 
     it.each([
       ['another signer', (f: Fake, r: Person) => resumedBy(f, r, { signer: testSigningKey() })],
+      [
+        'the starter with a broken ML-DSA half (#407)',
+        (f: Fake, r: Person) => {
+          resumedBy(f, r)
+          f.marker = { ...f.marker!, startSignature: breakMLDSAHalf(f.marker!.startSignature!) }
+        },
+      ],
       ['another subject', (f: Fake, r: Person) => resumedBy(f, r, { signedFor: { removed: 'x' } })],
       [
         'another generation',
@@ -1691,6 +1714,20 @@ describe('runRotation', () => {
     // marker into ITS OWN new signature, so a leaver's key the server merely
     // served (first sight) is not enough.
     describe("trusting the leaver's key before signing their removal", () => {
+      it("takes nothing over when the leaver's signature has a broken ML-DSA half (#407)", async () => {
+        const control = new Fake()
+        leftBehind(control, 'admission')
+        await runRotation(control.deps(), GROUP)
+        expect(control.mints).toBe(1)
+
+        const f = new Fake()
+        leftBehind(f, 'admission')
+        f.marker = { ...f.marker!, startSignature: breakMLDSAHalf(f.marker!.startSignature!) }
+        expect((await runRotation(f.deps(), GROUP)).status).toBe('incomplete')
+        expect(f.mints).toBe(0)
+        expect(f.takeOvers).toEqual([])
+      })
+
       it('takes over for a leaver who has since rotated: the chain carries their admission to the served keys', async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'admission')
@@ -2133,9 +2170,15 @@ describe('runRotation', () => {
       expect(subject).toBe(leaver.id)
       expect(request.generation).toBe(2)
       // Signed by the admin, naming the same leaver as removed.
-      expect(request.startSignature).toBe(
-        b64(sign(me, SigningContext.RotationStart, rotationStartPayload(GROUP, ME, leaver.id, 2))),
-      )
+      // ML-DSA signing is hedged, so check the signature rather than its bytes.
+      expect(
+        compositeVerify(
+          me.publicKey,
+          SigningContext.RotationStart,
+          rotationStartPayload(GROUP, ME, leaver.id, 2),
+          base64ToBytes(request.startSignature),
+        ),
+      ).toBe(true)
       expect(f.gen(bob)).toBe(2)
       expect(f.completed).toEqual([2])
     })
@@ -2392,7 +2435,7 @@ describe('re-admitting a member', () => {
           req.groupId,
           req.userId,
           req.subjectUserId,
-          base64ToBytes(req.subjectEd25519PublicKey),
+          base64ToBytes(req.subjectSigningPublicKey),
           base64ToBytes(req.subjectWrappingPublicKey),
           req.inviteId,
           req.inviterGrantRef,
@@ -2402,7 +2445,7 @@ describe('re-admitting a member', () => {
         return {
           inviterGrantRef: req.inviterGrantRef,
           day: req.day,
-          signature: b64(sign(me, SigningContext.Admission, payload)),
+          signature: b64(compositeSign(me, SigningContext.Admission, payload)),
         }
       },
       readmitMember: async (_g, userId, body) => {
@@ -2415,7 +2458,7 @@ describe('re-admitting a member', () => {
           inviteeUserId: userId,
           inviterUserId: ME,
           inviteId: body.inviteId,
-          inviteeEd25519PublicKey: b64(m.signing.publicKey),
+          inviteeSigningPublicKey: b64(m.signing.publicKey),
           inviteeWrappingPublicKey: b64(m.wrapping),
           inviterGrantRef: body.inviterGrantRef,
           day: body.day,
@@ -2469,7 +2512,7 @@ describe('re-admitting a member', () => {
         userId: ME,
         groupId: GROUP,
         subjectUserId: x.id,
-        subjectEd25519PublicKey: b64(x.signing.publicKey),
+        subjectSigningPublicKey: b64(x.signing.publicKey),
         subjectWrappingPublicKey: b64(x.wrapping),
         inviteId: INVITE,
         inviterGrantRef: ROOT_REF,
@@ -2511,7 +2554,7 @@ describe('re-admitting a member', () => {
     f.pins.set(p.id, {
       ...pinFor(next),
       signingPublicKeys: keys.map(b64),
-      signature: b64(sign(me, SigningContext.Pin, payload)),
+      signature: b64(compositeSign(me, SigningContext.Pin, payload)),
     })
     const { deps } = readmitDeps(f)
     expect(await prepareReadmit(deps, GROUP, p.id)).toEqual({ ok: false, kind: 'alreadyAdmitted' })
@@ -2993,6 +3036,22 @@ describe('a self re-key rotation (#62)', () => {
     [
       'an approval signed by another key',
       () => rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED, signer: testSigningKey() }),
+      'does not verify',
+    ],
+    [
+      'an approval with a broken ML-DSA half (#407)',
+      () => {
+        const m = rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED })
+        return { ...m, startSignature: breakMLDSAHalf(m.startSignature!) }
+      },
+      'does not verify',
+    ],
+    [
+      'a self re-key with a broken ML-DSA half (#407)',
+      () => {
+        const m = rekeyMarker(1)
+        return { ...m, startSignature: breakMLDSAHalf(m.startSignature!) }
+      },
       'does not verify',
     ],
     [

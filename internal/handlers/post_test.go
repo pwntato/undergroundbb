@@ -71,7 +71,7 @@ func signedPost(t *testing.T, gid string, author registeredUser, o postOpts) (cr
 	}
 	day := o.sortKey[len("POST#") : len("POST#")+10]
 	payload := crypto.SignedPayload(author.userID, gid, signedKey, uint64(o.generation), day, signedCt)
-	sig, err := crypto.Sign(o.signer.signPriv, crypto.ContextPost, payload)
+	sig, err := crypto.CompositeSign(o.signer.signKey, crypto.ContextPost, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +199,7 @@ func TestCreatePostRefusals(t *testing.T) {
 		{name: "too short to hold a post", cookie: cookie, author: owner, o: postOpts{ctLen: 20}, status: http.StatusBadRequest},
 		{name: "short nonce", cookie: cookie, author: owner, mutate: func(r *createPostRequest) { r.Nonce = b64(8) }, status: http.StatusBadRequest},
 		{name: "signed by someone else's key", cookie: cookie, author: owner, o: postOpts{signer: stranger}, status: http.StatusBadRequest, code: "bad_signature"},
+		{name: "ML-DSA half broken", cookie: cookie, author: owner, mutate: func(r *createPostRequest) { r.Signature = breakMLDSAHalf(t, r.Signature) }, status: http.StatusBadRequest, code: "bad_signature"},
 		{name: "signature moved to another address", cookie: cookie, author: owner, o: postOpts{signedKey: "POST#2026-01-01#00112233445566ff"}, status: http.StatusBadRequest, code: "bad_signature"},
 		{name: "signature over other ciphertext", cookie: cookie, author: owner, o: postOpts{signedCt: []byte("not the ciphertext sent, padded out to look real")}, status: http.StatusBadRequest, code: "bad_signature"},
 	}

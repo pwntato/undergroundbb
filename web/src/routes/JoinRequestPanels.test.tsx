@@ -110,7 +110,7 @@ describe('PendingJoinRequestsPanel', () => {
   const req: JoinRequestEntry = {
     userId: 'aaaaaaaa-1111-4222-8333-444444444444',
     requestId: 'r1',
-    ed25519PublicKey: 'e',
+    signingPublicKey: 'e',
     wrappingPublicKey: 'x',
     signature: 's',
     day: '2026-11-08',

@@ -1,12 +1,7 @@
 package crypto
 
-import (
-	"crypto/ed25519"
-	"errors"
-)
-
 // SigningContext identifies which protocol a signature belongs to. It is
-// prepended to every signed payload so a signature valid in one context can
+// prepended to every signed payload (CompositeMessage) so a signature valid in one context can
 // never be replayed as valid in another — a signed login challenge must not
 // verify as a signed post, and a signed post must not verify as a role grant,
 // even if the remaining bytes happen to coincide.
@@ -34,7 +29,7 @@ const (
 	// signed day.
 	ContextVerification SigningContext = "underground-bb:verification:v2"
 	// ContextKeyRotation signs a user's key rotation (#62), once under the
-	// old Ed25519 key and once under the new one.
+	// old signing key and once under the new one.
 	ContextKeyRotation SigningContext = "underground-bb:key-rotation:v1"
 	// ContextSuccessorDesignation signs an admin's designation of the member
 	// who takes over if they go inactive (#161).
@@ -63,38 +58,3 @@ const (
 	// admission.
 	ContextJoinRequest SigningContext = "underground-bb:join-request:v1"
 )
-
-// GenerateSigningKey generates a new Ed25519 keypair.
-func GenerateSigningKey() (ed25519.PublicKey, ed25519.PrivateKey, error) {
-	return ed25519.GenerateKey(nil)
-}
-
-// Sign signs message under the given context, binding the signature to that
-// context so it cannot be replayed as a signature over the same bytes in a
-// different protocol. It returns an error rather than panicking on a
-// malformed private key, since a corrupt or truncated key-unwrap result
-// should surface as a handled error, not a crash.
-func Sign(priv ed25519.PrivateKey, ctx SigningContext, message []byte) ([]byte, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, errors.New("crypto: private key must be 64 bytes")
-	}
-	return ed25519.Sign(priv, contextualize(ctx, message)), nil
-}
-
-// Verify checks a signature produced by Sign for the same context and
-// message. It returns false for a wrong context, a wrong message, a wrong
-// key, or a malformed signature — callers must not try to distinguish these.
-func Verify(pub ed25519.PublicKey, ctx SigningContext, message, signature []byte) bool {
-	if len(pub) != ed25519.PublicKeySize {
-		return false
-	}
-	return ed25519.Verify(pub, contextualize(ctx, message), signature)
-}
-
-func contextualize(ctx SigningContext, message []byte) []byte {
-	out := make([]byte, 0, len(ctx)+1+len(message))
-	out = append(out, ctx...)
-	out = append(out, 0x00)
-	out = append(out, message...)
-	return out
-}

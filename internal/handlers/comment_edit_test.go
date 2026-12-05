@@ -141,6 +141,11 @@ func TestEditCommentRefusesWhatItShould(t *testing.T) {
 	}{
 		{"another member", otherCookie, "0001", edited(signedComment(t, gid, other, copts{path: "0001"})), 403, ""},
 		{"signed by someone else", cookie, "0001", edited(signedComment(t, gid, owner, copts{path: "0001", signer: other})), 400, `"bad_signature"`},
+		{"ML-DSA half broken", cookie, "0001", func() editCommentRequest {
+			r := edited(signedComment(t, gid, owner, copts{path: "0001"}))
+			r.Signature = breakMLDSAHalf(t, r.Signature)
+			return r
+		}(), 400, `"bad_signature"`},
 		{"an admin who is not the author", cookie, "0003", edited(signedComment(t, gid, owner, copts{path: "0003"})), 403, ""},
 		{"a tombstone", cookie, "0002", edited(signedComment(t, gid, owner, copts{path: "0002"})), 409, `"comment_gone"`},
 		{"a comment that is not there", cookie, "0009", edited(signedComment(t, gid, owner, copts{path: "0009"})), 409, `"comment_gone"`},

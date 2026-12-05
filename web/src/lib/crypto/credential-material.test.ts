@@ -54,7 +54,7 @@ import { joinRequestPayload } from './joinRequest.js'
 import { REACTIONS } from './reaction.js'
 import { checkCommentSignature } from './comment-check.js'
 import { checkPostSignature, postTimeSuspect } from './post-check.js'
-import * as ed25519 from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import {
   admissionPayload,
   commentAAD,
@@ -83,7 +83,7 @@ import { normalizeRecoveryCode } from './recovery-code.js'
 import { evaluatePin } from './pin.js'
 import { signedPayload } from './payload.js'
 import { decodePost, encodePost } from './post.js'
-import { verifyRecord } from './halves.js'
+import { compositeVerify, compositeSign } from './composite.js'
 import {
   generateXWingKey,
   hybridUnwrap,
@@ -356,9 +356,9 @@ describe('group creation signing', () => {
 
     const anchorPayload = trustAnchorPayload(USER_ID, keys.signingKey.publicKey, groupId)
     expect(
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
-        ed25519.SigningContext.TrustAnchor,
+        SigningContext.TrustAnchor,
         anchorPayload,
         base64ToBytes(result.trustAnchorSignature),
       ),
@@ -367,9 +367,9 @@ describe('group creation signing', () => {
     expect(result.rootGrantSortKey).toContain(`GRANT#${USER_ID}#`)
     const grantPayload = roleGrantPayload(groupId, USER_ID, 'admin', result.rootGrantSortKey, '')
     expect(
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
-        ed25519.SigningContext.RoleGrant,
+        SigningContext.RoleGrant,
         grantPayload,
         base64ToBytes(result.rootGrantSignature),
       ),
@@ -972,9 +972,9 @@ describe('decryptGroupNames', () => {
       sealed: Awaited<ReturnType<typeof sealPost>>,
       over: { sortKey?: string; generation?: number; day?: string; ciphertext?: Uint8Array } = {},
     ): boolean {
-      return verifyRecord(
+      return compositeVerify(
         keys.signingKey.publicKey,
-        ed25519.SigningContext.Post,
+        SigningContext.Post,
         signedPayload(
           keys.userId,
           groupId,
@@ -1776,9 +1776,9 @@ describe('invite handshake round trip', () => {
       expiresAt,
     )
     expect(
-      verifyRecord(
+      compositeVerify(
         inviter.signingKey.publicKey,
-        ed25519.SigningContext.Invite,
+        SigningContext.Invite,
         payload,
         base64ToBytes(result.creationSignature),
       ),
@@ -1798,9 +1798,9 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      verifyRecord(
+      compositeVerify(
         invitee.signingKey.publicKey,
-        ed25519.SigningContext.Invite,
+        SigningContext.Invite,
         payload,
         base64ToBytes(result.acceptanceSignature),
       ),
@@ -1815,9 +1815,9 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      verifyRecord(
+      compositeVerify(
         invitee.signingKey.publicKey,
-        ed25519.SigningContext.Invite,
+        SigningContext.Invite,
         wrongPayload,
         base64ToBytes(result.acceptanceSignature),
       ),
@@ -1867,9 +1867,9 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      verifyRecord(
+      compositeVerify(
         invitee.signingKey.publicKey,
-        ed25519.SigningContext.Invite,
+        SigningContext.Invite,
         acceptancePayload,
         base64ToBytes(acceptance.acceptanceSignature),
       ),
@@ -1909,25 +1909,25 @@ describe('invite handshake round trip', () => {
     expect(completed.admission.day).toBe(ADMISSION_DAY)
     const admissionSig = base64ToBytes(completed.admission.signature)
     expect(
-      verifyRecord(
+      compositeVerify(
         inviter.signingKey.publicKey,
-        ed25519.SigningContext.Admission,
+        SigningContext.Admission,
         admission,
         admissionSig,
       ),
     ).toBe(true)
     expect(
-      verifyRecord(
+      compositeVerify(
         inviter.signingKey.publicKey,
-        ed25519.SigningContext.RoleGrant,
+        SigningContext.RoleGrant,
         admission,
         admissionSig,
       ),
     ).toBe(false)
     expect(
-      verifyRecord(
+      compositeVerify(
         invitee.signingKey.publicKey,
-        ed25519.SigningContext.Admission,
+        SigningContext.Admission,
         admission,
         admissionSig,
       ),
@@ -2021,15 +2021,15 @@ describe('invite handshake round trip', () => {
       )
     const sig = base64ToBytes(result.signature)
     const verifies = (payload: Uint8Array) =>
-      verifyRecord(admin.signingKey.publicKey, ed25519.SigningContext.Admission, payload, sig)
+      compositeVerify(admin.signingKey.publicKey, SigningContext.Admission, payload, sig)
     expect(verifies(payloadFor(member.wrappingKey.publicKey, 3))).toBe(true)
     // Bound to the keys, the generation and the Admission context.
     expect(verifies(payloadFor(admin.wrappingKey.publicKey, 3))).toBe(false)
     expect(verifies(payloadFor(member.wrappingKey.publicKey, 2))).toBe(false)
     expect(
-      verifyRecord(
+      compositeVerify(
         admin.signingKey.publicKey,
-        ed25519.SigningContext.RoleGrant,
+        SigningContext.RoleGrant,
         payloadFor(member.wrappingKey.publicKey, 3),
         sig,
       ),
@@ -2046,10 +2046,8 @@ describe('invite handshake round trip', () => {
     const sig = base64ToBytes(signature)
     const payloadFor = (rid: string, gid: string, uid: string, wrap: Uint8Array) =>
       joinRequestPayload(rid, gid, uid, requester.signingKey.publicKey, wrap)
-    const verifies = (
-      payload: Uint8Array,
-      ctx: ed25519.SigningContext = ed25519.SigningContext.JoinRequest,
-    ) => verifyRecord(requester.signingKey.publicKey, ctx, payload, sig)
+    const verifies = (payload: Uint8Array, ctx: SigningContext = SigningContext.JoinRequest) =>
+      compositeVerify(requester.signingKey.publicKey, ctx, payload, sig)
 
     const wrap = requester.wrappingKey.publicKey
     expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap))).toBe(true)
@@ -2062,9 +2060,9 @@ describe('invite handshake round trip', () => {
     expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, other.wrappingKey.publicKey))).toBe(
       false,
     )
-    expect(
-      verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap), ed25519.SigningContext.Invite),
-    ).toBe(false)
+    expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap), SigningContext.Invite)).toBe(
+      false,
+    )
   })
 
   it('refuses to complete when inviteMAC does not verify (a malicious server substituting its own keypair)', async () => {
@@ -2092,18 +2090,14 @@ describe('invite handshake round trip', () => {
       forgedSigningKey.publicKey,
       forgedWrappingKey.publicKey,
     )
-    const forgedSignature = ed25519.sign(
-      forgedSigningKey,
-      ed25519.SigningContext.Invite,
-      forgedPayload,
-    )
+    const forgedSignature = compositeSign(forgedSigningKey, SigningContext.Invite, forgedPayload)
     // The forged signature DOES verify -- proving this scenario would slip
-    // straight past runCompleteInvites.ts's own Ed25519 check with no MAC
+    // straight past runCompleteInvites.ts's own composite check with no MAC
     // involved at all.
     expect(
-      verifyRecord(
+      compositeVerify(
         forgedSigningKey.publicKey,
-        ed25519.SigningContext.Invite,
+        SigningContext.Invite,
         forgedPayload,
         forgedSignature,
       ),
@@ -2163,9 +2157,9 @@ describe('signRoleGrant', () => {
 
     expect(grantSortKey.startsWith(`GRANT#${SUBJECT_ID}#`)).toBe(true)
     const verifies = (role: string, ref: string, sortKey: string) =>
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
-        ed25519.SigningContext.RoleGrant,
+        SigningContext.RoleGrant,
         roleGrantPayload(GROUP_ID, SUBJECT_ID, role, sortKey, ref),
         base64ToBytes(signature),
       )
@@ -2199,19 +2193,19 @@ describe('signWrapRecord (#280)', () => {
     expect(signed.wrapDay).toBe('2026-10-27')
     const sig = base64ToBytes(signed.wrapSignature)
     const payload = wrapRecordPayload(GROUP, WRAPPER, MEMBER, 5, 3, 'approval', '2026-10-27')
-    const verifyUnder = (ctx: ed25519.SigningContext, p = payload) =>
-      verifyRecord(keys.signingKey.publicKey, ctx, p, sig)
-    expect(verifyUnder(ed25519.SigningContext.WrapRecord)).toBe(true)
+    const verifyUnder = (ctx: SigningContext, p = payload) =>
+      compositeVerify(keys.signingKey.publicKey, ctx, p, sig)
+    expect(verifyUnder(SigningContext.WrapRecord)).toBe(true)
     // Another context, generation, epoch, reason, member or day does not verify.
-    expect(verifyUnder(ed25519.SigningContext.RotationRekey)).toBe(false)
-    expect(verifyUnder(ed25519.SigningContext.Admission)).toBe(false)
+    expect(verifyUnder(SigningContext.RotationRekey)).toBe(false)
+    expect(verifyUnder(SigningContext.Admission)).toBe(false)
     for (const other of [
       wrapRecordPayload(GROUP, WRAPPER, MEMBER, 6, 3, 'approval', '2026-10-27'),
       wrapRecordPayload(GROUP, WRAPPER, MEMBER, 5, 4, 'approval', '2026-10-27'),
       wrapRecordPayload(GROUP, WRAPPER, WRAPPER, 5, 3, 'self', '2026-10-27'),
       wrapRecordPayload(GROUP, WRAPPER, MEMBER, 5, 3, 'approval', '2026-10-26'),
     ]) {
-      expect(verifyUnder(ed25519.SigningContext.WrapRecord, other)).toBe(false)
+      expect(verifyUnder(SigningContext.WrapRecord, other)).toBe(false)
     }
   })
 
@@ -2323,9 +2317,9 @@ describe('group key rotation (#58)', () => {
     expect(signed.generation).toBe(5)
     // It verifies as the leaver naming THEMSELVES for the next generation...
     expect(
-      verifyRecord(
+      compositeVerify(
         leaver.signingKey.publicKey,
-        ed25519.SigningContext.RotationStart,
+        SigningContext.RotationStart,
         rotationStartPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 5),
         base64ToBytes(signed.startSignature),
       ),
@@ -2337,9 +2331,9 @@ describe('group key rotation (#58)', () => {
       rotationStartPayload('another-group', ADMIN_ID, ADMIN_ID, 5),
     ]) {
       expect(
-        verifyRecord(
+        compositeVerify(
           leaver.signingKey.publicKey,
-          ed25519.SigningContext.RotationStart,
+          SigningContext.RotationStart,
           payload,
           base64ToBytes(signed.startSignature),
         ),
@@ -2423,19 +2417,19 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const pub = admin.signingKey.publicKey
     const payload = rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4, 'self')
-    expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, payload, sig)).toBe(true)
+    expect(compositeVerify(pub, SigningContext.RotationRekey, payload, sig)).toBe(true)
     for (const other of [
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4, 'approval'),
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, 'someone-else', 4, 'self'),
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 3, 'self'),
       rotationRekeyPayload('other-group', ADMIN_ID, ADMIN_ID, 4, 'self'),
     ]) {
-      expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
+      expect(compositeVerify(pub, SigningContext.RotationRekey, other, sig)).toBe(false)
     }
     expect(
-      verifyRecord(
+      compositeVerify(
         pub,
-        ed25519.SigningContext.RotationStart,
+        SigningContext.RotationStart,
         rotationStartPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4),
         sig,
       ),
@@ -2497,9 +2491,9 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const pub = admin.signingKey.publicKey
     expect(
-      verifyRecord(
+      compositeVerify(
         pub,
-        ed25519.SigningContext.RotationRekey,
+        SigningContext.RotationRekey,
         rotationRekeyPayload(GROUP_ID, ADMIN_ID, CAROL_ID, 1, 'approval'),
         sig,
       ),
@@ -2510,7 +2504,7 @@ describe('group key rotation (#58)', () => {
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, CAROL_ID, 2, 'approval'),
       rotationRekeyPayload('other-group', ADMIN_ID, CAROL_ID, 1, 'approval'),
     ]) {
-      expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
+      expect(compositeVerify(pub, SigningContext.RotationRekey, other, sig)).toBe(false)
     }
   })
 
@@ -2600,16 +2594,16 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const payload = rotationStartPayload(GROUP_ID, ADMIN_ID, SUBJECT_ID, 1)
     const pub = admin.signingKey.publicKey
-    expect(verifyRecord(pub, ed25519.SigningContext.RotationStart, payload, sig)).toBe(true)
+    expect(compositeVerify(pub, SigningContext.RotationStart, payload, sig)).toBe(true)
     // Bound to the subject, the generation, the group and the context.
     for (const other of [
       rotationStartPayload(GROUP_ID, ADMIN_ID, 'someone-else', 1),
       rotationStartPayload(GROUP_ID, ADMIN_ID, SUBJECT_ID, 2),
       rotationStartPayload('other-group', ADMIN_ID, SUBJECT_ID, 1),
     ]) {
-      expect(verifyRecord(pub, ed25519.SigningContext.RotationStart, other, sig)).toBe(false)
+      expect(compositeVerify(pub, SigningContext.RotationStart, other, sig)).toBe(false)
     }
-    expect(verifyRecord(pub, ed25519.SigningContext.RoleGrant, payload, sig)).toBe(false)
+    expect(compositeVerify(pub, SigningContext.RoleGrant, payload, sig)).toBe(false)
   })
 
   it('mints a fresh key every time', async () => {
@@ -2744,26 +2738,26 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
     )
     expect(designationSortKey.startsWith(`DESIGNATION#${USER_ID}#`)).toBe(true)
     const verifies = (
-      ctx: (typeof ed25519.SigningContext)[keyof typeof ed25519.SigningContext],
+      ctx: (typeof SigningContext)[keyof typeof SigningContext],
       successor: string,
       period: number,
       ref: string,
       sortKey: string,
     ) =>
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
         ctx,
         successorDesignationPayload(GROUP_ID, USER_ID, successor, period, sortKey, ref),
         base64ToBytes(signature),
       )
-    const D = ed25519.SigningContext.SuccessorDesignation
+    const D = SigningContext.SuccessorDesignation
     expect(verifies(D, SUCCESSOR_ID, 90, ADMIN_REF, designationSortKey)).toBe(true)
     expect(verifies(D, '', 90, ADMIN_REF, designationSortKey)).toBe(false)
     expect(verifies(D, SUCCESSOR_ID, 91, ADMIN_REF, designationSortKey)).toBe(false)
     expect(verifies(D, SUCCESSOR_ID, 90, 'GRANT#other', designationSortKey)).toBe(false)
     expect(verifies(D, SUCCESSOR_ID, 90, ADMIN_REF, `${designationSortKey}x`)).toBe(false)
     expect(
-      verifies(ed25519.SigningContext.RoleGrant, SUCCESSOR_ID, 90, ADMIN_REF, designationSortKey),
+      verifies(SigningContext.RoleGrant, SUCCESSOR_ID, 90, ADMIN_REF, designationSortKey),
     ).toBe(false)
   })
 
@@ -2777,9 +2771,9 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
       ADMIN_REF,
     )
     expect(
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
-        ed25519.SigningContext.SuccessorDesignation,
+        SigningContext.SuccessorDesignation,
         successorDesignationPayload(GROUP_ID, USER_ID, '', 90, designationSortKey, ADMIN_REF),
         base64ToBytes(signature),
       ),
@@ -2799,21 +2793,21 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
     const { claimSortKey, signature } = signSuccessorClaim(keys, GROUP_ID, DESIGNATION)
     expect(claimSortKey.startsWith(`GRANT#${USER_ID}#`)).toBe(true)
     const verifies = (
-      ctx: (typeof ed25519.SigningContext)[keyof typeof ed25519.SigningContext],
+      ctx: (typeof SigningContext)[keyof typeof SigningContext],
       designation: string,
       sortKey: string,
     ) =>
-      verifyRecord(
+      compositeVerify(
         keys.signingKey.publicKey,
         ctx,
         successorClaimPayload(GROUP_ID, USER_ID, designation, sortKey),
         base64ToBytes(signature),
       )
-    const C = ed25519.SigningContext.SuccessorClaim
+    const C = SigningContext.SuccessorClaim
     expect(verifies(C, DESIGNATION, claimSortKey)).toBe(true)
     expect(verifies(C, `${DESIGNATION}x`, claimSortKey)).toBe(false)
     expect(verifies(C, DESIGNATION, `${claimSortKey}x`)).toBe(false)
-    expect(verifies(ed25519.SigningContext.RoleGrant, DESIGNATION, claimSortKey)).toBe(false)
+    expect(verifies(SigningContext.RoleGrant, DESIGNATION, claimSortKey)).toBe(false)
   })
 })
 

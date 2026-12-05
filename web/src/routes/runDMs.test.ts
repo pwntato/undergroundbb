@@ -3,7 +3,8 @@ import { ApiError } from '@/lib/api/auth'
 import { DMExistsError, type IncomingDM } from '@/lib/api/dms'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { admissionPayload } from '@/lib/crypto/group'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
@@ -22,7 +23,7 @@ import {
   type DMMaterial,
   type StartDMDeps,
 } from './runDMs'
-import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const ME = '22222222-2222-4222-8222-222222222222'
@@ -38,7 +39,7 @@ const MATERIAL: DMMaterial = {
 }
 
 interface Person {
-  readonly signing: ed25519.SigningKey
+  readonly signing: CompositeSigningKey
   readonly edB64: string
   readonly xB64: string
   readonly xRaw: Uint8Array
@@ -73,9 +74,9 @@ function served(p: Person, userId: string, over: Partial<UserProjection> = {}): 
 /** A pin I saved of `p` (as user `userId`). */
 function pinOf(p: Person, userId: string, keyEpoch = 0): PinRecord {
   const signedDay = '2026-11-01'
-  const sig = ed25519.sign(
+  const sig = compositeSign(
     me.signing,
-    ed25519.SigningContext.Pin,
+    SigningContext.Pin,
     pinPayload(
       ME,
       userId,
@@ -238,7 +239,7 @@ describe('runStartDM', () => {
       userId: ME,
       groupId: GROUP,
       subjectUserId: OTHER,
-      subjectEd25519PublicKey: other.edB64,
+      subjectSigningPublicKey: other.edB64,
       subjectWrappingPublicKey: other.xB64,
       inviteId: REQUEST_ID,
       inviterGrantRef: GRANT_REF,
@@ -451,14 +452,14 @@ describe('runStartDM', () => {
 /** A DM from `sender` to ME with a genuine admission signature over ME's keys. */
 function incoming(
   sender: Person,
-  over: Partial<IncomingDM> & { signWith?: ed25519.SigningKey } = {},
+  over: Partial<IncomingDM> & { signWith?: CompositeSigningKey } = {},
 ): IncomingDM {
   const { signWith, ...rest } = over
   const base = {
     groupId: GROUP,
     senderUserId: OTHER,
     requestId: REQUEST_ID,
-    recipientEd25519PublicKey: me.edB64,
+    recipientSigningPublicKey: me.edB64,
     recipientWrappingPublicKey: me.xB64,
     wrappedGroupKey: WRAPPED,
     admissionDay: DAY,
@@ -469,14 +470,14 @@ function incoming(
     GROUP,
     OTHER,
     ME,
-    base64ToBytes(base.recipientEd25519PublicKey),
+    base64ToBytes(base.recipientSigningPublicKey),
     base64ToBytes(base.recipientWrappingPublicKey),
     base.requestId,
     base.admissionGrantRef,
     base.admissionDay,
     0,
   )
-  const sig = ed25519.sign(signWith ?? sender.signing, ed25519.SigningContext.Admission, payload)
+  const sig = compositeSign(signWith ?? sender.signing, SigningContext.Admission, payload)
   return { admissionSignature: bytesToBase64(sig), ...base } as IncomingDM
 }
 
@@ -544,12 +545,22 @@ describe('prepareAcceptDM', () => {
     expect(out).toEqual({ ok: false, kind: 'badAdmission' })
   })
 
+  it('refuses an admission with a broken ML-DSA half under a valid Ed25519 half (#407)', async () => {
+    const sender = person()
+    const good = incoming(sender)
+    const out = await prepareAcceptDM(acceptDeps(sender), {
+      ...good,
+      admissionSignature: breakMLDSAHalf(good.admissionSignature),
+    })
+    expect(out).toEqual({ ok: false, kind: 'badAdmission' })
+  })
+
   it('refuses a DM whose signature was made for another recipient', async () => {
     const sender = person()
     const good = incoming(sender)
-    const forAnother = ed25519.sign(
+    const forAnother = compositeSign(
       sender.signing,
-      ed25519.SigningContext.Admission,
+      SigningContext.Admission,
       admissionPayload(
         GROUP,
         OTHER,
@@ -573,7 +584,7 @@ describe('prepareAcceptDM', () => {
     const sender = person()
     const stranger = person()
     const dm = incoming(sender, {
-      recipientEd25519PublicKey: stranger.edB64,
+      recipientSigningPublicKey: stranger.edB64,
       recipientWrappingPublicKey: stranger.xB64,
     })
     expect(await prepareAcceptDM(acceptDeps(sender), dm)).toEqual({

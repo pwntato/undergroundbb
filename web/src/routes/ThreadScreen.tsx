@@ -27,6 +27,7 @@ import {
 import { listAllPins } from '@/lib/api/pins'
 import { getUserDetail } from '@/lib/api/users'
 import {
+  checkSignatures,
   getOwnSigningKey,
   openComments,
   openPosts,
@@ -206,6 +207,7 @@ function Thread({
       getThread,
       openComments,
       openReactions,
+      checkSignatures,
       getUserDetail,
       selfUserId: userId,
       ownSigningKey: () => ownSigningKeyWithFallback(userId, getOwnSigningKey),

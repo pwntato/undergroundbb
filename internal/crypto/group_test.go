@@ -46,25 +46,23 @@ func TestTrustAnchorPayloadFieldBoundariesAreUnambiguous(t *testing.T) {
 // the same replay concern ContextRoleGrant and ContextPost/ContextComment
 // each guard against.
 func TestTrustAnchorPayloadSignsUnderContext(t *testing.T) {
-	pub, priv, err := GenerateSigningKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	priv := mustCompositeKey(t)
+	pub := priv.PublicKey
 	payload := TrustAnchorPayload("creator-1", pub, "group-1")
 
-	sig, err := Sign(priv, ContextTrustAnchor, payload)
+	sig, err := CompositeSign(priv, ContextTrustAnchor, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !Verify(pub, ContextTrustAnchor, payload, sig) {
+	if !CompositeVerify(pub, ContextTrustAnchor, payload, sig) {
 		t.Fatal("signature over TrustAnchorPayload failed to verify")
 	}
 
-	grantSig, err := Sign(priv, ContextRoleGrant, payload)
+	grantSig, err := CompositeSign(priv, ContextRoleGrant, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Verify(pub, ContextTrustAnchor, payload, grantSig) {
+	if CompositeVerify(pub, ContextTrustAnchor, payload, grantSig) {
 		t.Fatal("a role-grant signature verified as a trust-anchor signature over the same payload bytes")
 	}
 }
@@ -180,25 +178,23 @@ func TestGroupNameAADZeroPadsGeneration(t *testing.T) {
 // signed with ContextRoleGrant, with the same cross-context rejection
 // TestTrustAnchorPayloadSignsUnderContext checks in the other direction.
 func TestRoleGrantPayloadSignsUnderContext(t *testing.T) {
-	pub, priv, err := GenerateSigningKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	priv := mustCompositeKey(t)
+	pub := priv.PublicKey
 	payload := RoleGrantPayload("group-1", "creator-1", "admin", "GRANT#creator-1#2026-09-06#aaaa", "")
 
-	sig, err := Sign(priv, ContextRoleGrant, payload)
+	sig, err := CompositeSign(priv, ContextRoleGrant, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !Verify(pub, ContextRoleGrant, payload, sig) {
+	if !CompositeVerify(pub, ContextRoleGrant, payload, sig) {
 		t.Fatal("signature over RoleGrantPayload failed to verify")
 	}
 
-	anchorSig, err := Sign(priv, ContextTrustAnchor, payload)
+	anchorSig, err := CompositeSign(priv, ContextTrustAnchor, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Verify(pub, ContextRoleGrant, payload, anchorSig) {
+	if CompositeVerify(pub, ContextRoleGrant, payload, anchorSig) {
 		t.Fatal("a trust-anchor signature verified as a role-grant signature over the same payload bytes")
 	}
 }

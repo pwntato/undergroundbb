@@ -37,7 +37,7 @@ const (
 // (docs/DESIGN.md, "What a rotation writes"). The client signs
 // crypto.KeyRotationPayload(userUUID, oldSigning, oldWrapping, newSigning,
 // newWrapping, signedDay, expectedKeyEpoch, RosterDigest(roster)) twice under
-// crypto.ContextKeyRotation: OldSignature with the current Ed25519 key,
+// crypto.ContextKeyRotation: OldSignature with the current composite signing key,
 // NewSignature with the new one. All keys and signatures are base64.
 type rotateKeysRequest struct {
 	ExpectedKeyEpoch          uint64 `json:"expectedKeyEpoch"`
@@ -82,7 +82,7 @@ func writeGroupsConflict(w http.ResponseWriter, msg, code string, groups []strin
 
 // rotateKeys implements POST /api/account/rotate-keys -- issue #62, slice 2.
 //
-// A session AND two signatures: the old Ed25519 key proves the caller holds the
+// A session AND two signatures: the old composite signing key proves the caller holds the
 // keys being replaced (so this is not a way out of losing both credentials, and
 // nobody can rotate an account they cannot already open), the new one proves
 // they hold the new private key. The server checks both, the signed day against
@@ -207,8 +207,15 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "newSigningPublicKey: must differ from your current key")
 		return
 	}
-	for _, old := range user.SupersededSigningKeys {
-		if bytes.Equal(newSigning, old.PublicKey) {
+	// The row keeps only the recent superseded keys (db.RowSupersededKeys);
+	// the KEYCHANGE# chain has every one.
+	chain, err := h.db.ListKeyChanges(r.Context(), userID, false)
+	if err != nil {
+		WriteInternalError(w, r, err, "could not rotate keys")
+		return
+	}
+	for _, kc := range chain {
+		if bytes.Equal(newSigning, kc.OldSigningPublicKey) {
 			WriteError(w, http.StatusBadRequest, "newSigningPublicKey: must not be a key you used before")
 			return
 		}
@@ -265,8 +272,9 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 
 		// Day resolution on purpose: keysOnDay accepts both keys on the day of
 		// the rotation, and nothing stores when in the day it happened (#147).
-		SupersededFrom:  from,
-		SupersededUntil: day.UTC().Format(time.RFC3339),
+		PriorSupersededKeys: user.SupersededSigningKeys,
+		SupersededFrom:      from,
+		SupersededUntil:     day.UTC().Format(time.RFC3339),
 
 		PreferencesBlob: prefs,
 		KeyChange: models.KeyChange{

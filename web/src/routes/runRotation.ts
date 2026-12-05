@@ -59,8 +59,8 @@ import { MAX_REWRAP_BATCH } from '@/lib/api/groups'
 import type { UserDetail, UserProjection } from '@/lib/api/users'
 import { verifyAdmission, type AdmissionRecord } from '@/lib/crypto/admission'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext } from '@/lib/crypto/ed25519'
-import { verifyRecord } from '@/lib/crypto/halves'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeVerify } from '@/lib/crypto/composite'
 import { rotationRekeyPayload, rotationStartPayload } from '@/lib/crypto/group'
 import { rekeyKindOk, removersOf, verifyRemovals } from '@/lib/crypto/removal'
 import { buildOwnKeyHistory, keysCarriedFrom, type OwnKeyHistory } from '@/lib/crypto/own-history'
@@ -645,7 +645,7 @@ async function checkLeaverKey(
   const signature = base64ToBytes(startSignature)
   const payload = rotationStartPayload(groupId, marker.startedBy, leaverId, marker.generation)
   const signedBy = (keys: readonly Uint8Array[]): boolean =>
-    keys.some((k) => verifyRecord(k, SigningContext.RotationStart, payload, signature))
+    keys.some((k) => compositeVerify(k, SigningContext.RotationStart, payload, signature))
 
   let served: UserProjection | undefined
   let pins: readonly PinRecord[]
@@ -701,9 +701,9 @@ async function checkLeaverKey(
     record === undefined
       ? []
       : [
-          base64ToBytes(record.inviteeEd25519PublicKey),
+          base64ToBytes(record.inviteeSigningPublicKey),
           ...(history
-            ? keysCarriedFrom(history, base64ToBytes(record.inviteeEd25519PublicKey))
+            ? keysCarriedFrom(history, base64ToBytes(record.inviteeSigningPublicKey))
             : []),
         ]
   return record !== undefined && signedBy(signers)
@@ -1027,7 +1027,7 @@ async function verifyRotationStart(
   const keys = resolved.keys.get(marker.startedBy) ?? null
   if (
     keys === null ||
-    !keys.some((k) => verifyRecord(k, SigningContext.RotationStart, payload, signature))
+    !keys.some((k) => compositeVerify(k, SigningContext.RotationStart, payload, signature))
   ) {
     return { ok: false, reason: "the rotation's signed start record does not verify" }
   }
@@ -1082,7 +1082,7 @@ async function verifyRekeyStart(
   const keys = resolved.keys.get(marker.startedBy) ?? null
   if (
     keys === null ||
-    !keys.some((k) => verifyRecord(k, SigningContext.RotationRekey, payload, signature))
+    !keys.some((k) => compositeVerify(k, SigningContext.RotationRekey, payload, signature))
   ) {
     return { ok: false, reason: "the rotation's signed re-key record does not verify" }
   }

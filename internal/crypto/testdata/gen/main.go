@@ -5,8 +5,6 @@
 package main
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,19 +26,24 @@ func fixedSeed(label string) []byte {
 	return sum[:]
 }
 
-func fixedEd25519Key(label string) (ed25519.PublicKey, ed25519.PrivateKey) {
-	seed := fixedSeed(label)[:ed25519.SeedSize]
-	priv := ed25519.NewKeyFromSeed(seed)
-	return priv.Public().(ed25519.PublicKey), priv
-}
-
-func fixedX25519Key(label string) *ecdh.PrivateKey {
-	seed := fixedSeed(label)
-	priv, err := ecdh.X25519().NewPrivateKey(seed)
+// fixedCompositeKey is the composite signing key (#405) whose seed is
+// fixedSeed(label). Every signed record is composite-signed since #407.
+func fixedCompositeKey(label string) ([]byte, *crypto.CompositeSigningKey) {
+	k, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(label))
 	if err != nil {
 		panic(err)
 	}
-	return priv
+	return k.PublicKey, k
+}
+
+// fixedXWingPublicKey is the X-Wing wrapping public key whose seed is
+// fixedSeed(label).
+func fixedXWingPublicKey(label string) []byte {
+	k, err := crypto.XWingKeyFromSeed(fixedSeed(label))
+	if err != nil {
+		panic(err)
+	}
+	return k.PublicKey
 }
 
 type kdfVector struct {
@@ -72,7 +75,7 @@ type aeadNegativeVector struct {
 
 type signingVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	Context      string `json:"context"`
 	MessageHex   string `json:"message_hex"`
@@ -81,7 +84,7 @@ type signingVector struct {
 
 type signedPayloadVector struct {
 	Name          string `json:"name"`
-	PrivateHex    string `json:"private_key_hex"`
+	SeedHex       string `json:"seed_hex"`
 	PublicHex     string `json:"public_key_hex"`
 	Context       string `json:"context"`
 	AuthorUUID    string `json:"author_uuid"`
@@ -146,7 +149,7 @@ type keyBundleVector struct {
 // under it.
 type trustAnchorVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	CreatorUUID  string `json:"creator_uuid"`
 	GroupID      string `json:"group_id"`
@@ -159,7 +162,7 @@ type trustAnchorVector struct {
 // a real predecessor -- see RoleGrantPayload's own doc comment.
 type roleGrantVector struct {
 	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
+	SeedHex         string `json:"seed_hex"`
 	PublicHex       string `json:"public_key_hex"`
 	GroupID         string `json:"group_id"`
 	SubjectUUID     string `json:"subject_uuid"`
@@ -175,7 +178,7 @@ type roleGrantVector struct {
 // successor uuid).
 type successorDesignationVector struct {
 	Name               string `json:"name"`
-	PrivateHex         string `json:"private_key_hex"`
+	SeedHex            string `json:"seed_hex"`
 	PublicHex          string `json:"public_key_hex"`
 	GroupID            string `json:"group_id"`
 	AdminUUID          string `json:"admin_uuid"`
@@ -190,7 +193,7 @@ type successorDesignationVector struct {
 // rotationRekeyVector proves RotationRekeyPayload's exact encoding (#62).
 type rotationRekeyVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	AdminUUID    string `json:"admin_uuid"`
@@ -204,7 +207,7 @@ type rotationRekeyVector struct {
 // wrapRecordVector proves WrapRecordPayload's exact encoding (#280).
 type wrapRecordVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	WrapperUUID  string `json:"wrapper_uuid"`
@@ -220,7 +223,7 @@ type wrapRecordVector struct {
 // rotationStartVector proves RotationStartPayload's exact encoding (#178).
 type rotationStartVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	GroupID      string `json:"group_id"`
 	RemoverUUID  string `json:"remover_uuid"`
@@ -232,26 +235,26 @@ type rotationStartVector struct {
 
 // admissionVector proves AdmissionPayload's exact encoding (#178).
 type admissionVector struct {
-	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
-	PublicHex       string `json:"public_key_hex"`
-	GroupID         string `json:"group_id"`
-	InviterUUID     string `json:"inviter_uuid"`
-	InviteeUUID     string `json:"invitee_uuid"`
-	InviteeEdHex    string `json:"invitee_ed25519_hex"`
-	InviteeXHex     string `json:"invitee_x25519_hex"`
-	InviteID        string `json:"invite_id"`
-	InviterGrantRef string `json:"inviter_grant_ref"`
-	Day             string `json:"day"`
-	Generation      int64  `json:"generation"`
-	PayloadHex      string `json:"payload_hex"`
-	SignatureHex    string `json:"signature_hex"`
+	Name              string `json:"name"`
+	SeedHex           string `json:"seed_hex"`
+	PublicHex         string `json:"public_key_hex"`
+	GroupID           string `json:"group_id"`
+	InviterUUID       string `json:"inviter_uuid"`
+	InviteeUUID       string `json:"invitee_uuid"`
+	InviteeSigningHex string `json:"invitee_signing_hex"`
+	InviteeXHex       string `json:"invitee_x25519_hex"`
+	InviteID          string `json:"invite_id"`
+	InviterGrantRef   string `json:"inviter_grant_ref"`
+	Day               string `json:"day"`
+	Generation        int64  `json:"generation"`
+	PayloadHex        string `json:"payload_hex"`
+	SignatureHex      string `json:"signature_hex"`
 }
 
 // successorClaimVector proves SuccessorClaimPayload's exact encoding (#161).
 type successorClaimVector struct {
 	Name               string `json:"name"`
-	PrivateHex         string `json:"private_key_hex"`
+	SeedHex            string `json:"seed_hex"`
 	PublicHex          string `json:"public_key_hex"`
 	GroupID            string `json:"group_id"`
 	SuccessorUUID      string `json:"successor_uuid"`
@@ -266,7 +269,7 @@ type successorClaimVector struct {
 // orders and must produce the same payload.
 type pinVector struct {
 	Name              string   `json:"name"`
-	PrivateHex        string   `json:"private_key_hex"`
+	SeedHex           string   `json:"seed_hex"`
 	PublicHex         string   `json:"public_key_hex"`
 	PinnerUUID        string   `json:"pinner_uuid"`
 	PinnedUUID        string   `json:"pinned_uuid"`
@@ -283,7 +286,7 @@ type pinVector struct {
 // so the vector also ties the signed string to what a person actually compared.
 type verificationVector struct {
 	Name            string `json:"name"`
-	PrivateHex      string `json:"private_key_hex"`
+	SeedHex         string `json:"seed_hex"`
 	PublicHex       string `json:"public_key_hex"`
 	VerifierUUID    string `json:"verifier_uuid"`
 	VerifiedUUID    string `json:"verified_uuid"`
@@ -301,10 +304,10 @@ type verificationVector struct {
 type keyRotationVector struct {
 	Name            string      `json:"name"`
 	UserUUID        string      `json:"user_uuid"`
-	OldPrivateHex   string      `json:"old_private_key_hex"`
+	OldSeedHex      string      `json:"old_seed_hex"`
 	OldSigningHex   string      `json:"old_signing_public_key_hex"`
 	OldWrappingHex  string      `json:"old_wrapping_public_key_hex"`
-	NewPrivateHex   string      `json:"new_private_key_hex"`
+	NewSeedHex      string      `json:"new_seed_hex"`
 	NewSigningHex   string      `json:"new_signing_public_key_hex"`
 	NewWrappingHex  string      `json:"new_wrapping_public_key_hex"`
 	UTCDay          string      `json:"utc_day"`
@@ -418,7 +421,7 @@ type reactionAADVector struct {
 // dropped it before this code was written.
 type inviteCreationVector struct {
 	Name         string `json:"name"`
-	PrivateHex   string `json:"private_key_hex"`
+	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_key_hex"`
 	InviteID     string `json:"invite_id"`
 	GroupID      string `json:"group_id"`
@@ -431,30 +434,30 @@ type inviteCreationVector struct {
 // (#39) -- the invite handshake's step-2 signed payload, signed by the
 // invitee under their own (freshly generated, not yet server-known) keys.
 type inviteAcceptanceVector struct {
-	Name                 string `json:"name"`
-	PrivateHex           string `json:"private_key_hex"`
-	PublicHex            string `json:"public_key_hex"`
-	InviteID             string `json:"invite_id"`
-	InvitedEd25519PubHex string `json:"invited_ed25519_pub_hex"`
-	InvitedX25519PubHex  string `json:"invited_x25519_pub_hex"`
-	PayloadHex           string `json:"payload_hex"`
-	SignatureHex         string `json:"signature_hex"`
+	Name                  string `json:"name"`
+	SeedHex               string `json:"seed_hex"`
+	PublicHex             string `json:"public_key_hex"`
+	InviteID              string `json:"invite_id"`
+	InvitedSigningPubHex  string `json:"invited_signing_pub_hex"`
+	InvitedWrappingPubHex string `json:"invited_wrapping_pub_hex"`
+	PayloadHex            string `json:"payload_hex"`
+	SignatureHex          string `json:"signature_hex"`
 }
 
 // joinRequestVector proves JoinRequestPayload's exact encoding (#72): the
 // payload a requester signs, under their own keys, to ask to join a public
 // group.
 type joinRequestVector struct {
-	Name                   string `json:"name"`
-	PrivateHex             string `json:"private_key_hex"`
-	PublicHex              string `json:"public_key_hex"`
-	RequestID              string `json:"request_id"`
-	GroupID                string `json:"group_id"`
-	RequesterUserID        string `json:"requester_user_id"`
-	RequesterEd25519PubHex string `json:"requester_ed25519_pub_hex"`
-	RequesterX25519PubHex  string `json:"requester_x25519_pub_hex"`
-	PayloadHex             string `json:"payload_hex"`
-	SignatureHex           string `json:"signature_hex"`
+	Name                    string `json:"name"`
+	SeedHex                 string `json:"seed_hex"`
+	PublicHex               string `json:"public_key_hex"`
+	RequestID               string `json:"request_id"`
+	GroupID                 string `json:"group_id"`
+	RequesterUserID         string `json:"requester_user_id"`
+	RequesterSigningPubHex  string `json:"requester_signing_pub_hex"`
+	RequesterWrappingPubHex string `json:"requester_wrapping_pub_hex"`
+	PayloadHex              string `json:"payload_hex"`
+	SignatureHex            string `json:"signature_hex"`
 }
 
 // inviteMACVector proves DeriveInviteMACKey/ComputeInviteMAC's exact
@@ -462,14 +465,14 @@ type joinRequestVector struct {
 // MAC that closes the gap plain signature verification leaves open. See
 // crypto.DeriveInviteMACKey's own doc comment for the full reasoning.
 type inviteMACVector struct {
-	Name                 string `json:"name"`
-	InviterSeedHex       string `json:"inviter_seed_hex"`
-	InviteID             string `json:"invite_id"`
-	InvitedEd25519PubHex string `json:"invited_ed25519_pub_hex"`
-	InvitedX25519PubHex  string `json:"invited_x25519_pub_hex"`
-	MACKeyHex            string `json:"mac_key_hex"`
-	PayloadHex           string `json:"payload_hex"`
-	MACHex               string `json:"mac_hex"`
+	Name                  string `json:"name"`
+	InviterSeedHex        string `json:"inviter_seed_hex"`
+	InviteID              string `json:"invite_id"`
+	InvitedSigningPubHex  string `json:"invited_signing_pub_hex"`
+	InvitedWrappingPubHex string `json:"invited_wrapping_pub_hex"`
+	MACKeyHex             string `json:"mac_key_hex"`
+	PayloadHex            string `json:"payload_hex"`
+	MACHex                string `json:"mac_hex"`
 }
 
 type xwingWrapVector struct {
@@ -589,7 +592,7 @@ func main() {
 
 	// --- Signing: one case per SigningContext ---
 	{
-		pub, priv := fixedEd25519Key("signing-key-1")
+		pub, priv := fixedCompositeKey("signing-key-1")
 		contexts := []crypto.SigningContext{
 			crypto.ContextLoginChallenge,
 			crypto.ContextPost,
@@ -600,13 +603,13 @@ func main() {
 		}
 		for _, ctx := range contexts {
 			message := []byte("fixed test message for " + string(ctx))
-			sig, err := crypto.Sign(priv, ctx, message)
+			sig, err := crypto.CompositeSignDeterministic(priv, ctx, message)
 			if err != nil {
 				panic(err)
 			}
 			out.Signing = append(out.Signing, signingVector{
 				Name:         string(ctx),
-				PrivateHex:   hex.EncodeToString(priv),
+				SeedHex:      hex.EncodeToString(priv.Seed),
 				PublicHex:    hex.EncodeToString(pub),
 				Context:      string(ctx),
 				MessageHex:   hex.EncodeToString(message),
@@ -617,17 +620,17 @@ func main() {
 
 	// --- SignedPayload: post and comment ---
 	{
-		pub, priv := fixedEd25519Key("payload-key-1")
+		pub, priv := fixedCompositeKey("payload-key-1")
 		ciphertext := []byte("encrypted post body goes here")
 
 		postPayload := crypto.SignedPayload("author-uuid-1", "group-uuid-1", "POST#2026-09-06#a1b2c3", 3, "2026-09-06", ciphertext)
-		postSig, err := crypto.Sign(priv, crypto.ContextPost, postPayload)
+		postSig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextPost, postPayload)
 		if err != nil {
 			panic(err)
 		}
 		out.SignedPayload = append(out.SignedPayload, signedPayloadVector{
 			Name:          "post",
-			PrivateHex:    hex.EncodeToString(priv),
+			SeedHex:       hex.EncodeToString(priv.Seed),
 			PublicHex:     hex.EncodeToString(pub),
 			Context:       string(crypto.ContextPost),
 			AuthorUUID:    "author-uuid-1",
@@ -644,13 +647,13 @@ func main() {
 		// so the UTC day here is load-bearing for the payload rather than
 		// redundant with it — see docs/DESIGN.md:90-93.
 		commentPayload := crypto.SignedPayload("author-uuid-1", "group-uuid-1", "CMT#0001", 3, "2026-09-06", ciphertext)
-		commentSig, err := crypto.Sign(priv, crypto.ContextComment, commentPayload)
+		commentSig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextComment, commentPayload)
 		if err != nil {
 			panic(err)
 		}
 		out.SignedPayload = append(out.SignedPayload, signedPayloadVector{
 			Name:          "comment",
-			PrivateHex:    hex.EncodeToString(priv),
+			SeedHex:       hex.EncodeToString(priv.Seed),
 			PublicHex:     hex.EncodeToString(pub),
 			Context:       string(crypto.ContextComment),
 			AuthorUUID:    "author-uuid-1",
@@ -865,18 +868,18 @@ func main() {
 
 	// --- Trust anchor (#34) ---
 	{
-		pub, priv := fixedEd25519Key("trust-anchor-key-1")
+		pub, priv := fixedCompositeKey("trust-anchor-key-1")
 		creatorUUID := "creator-uuid-1"
 		groupID := "group-uuid-2"
 
 		payload := crypto.TrustAnchorPayload(creatorUUID, pub, groupID)
-		sig, err := crypto.Sign(priv, crypto.ContextTrustAnchor, payload)
+		sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextTrustAnchor, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.TrustAnchor = append(out.TrustAnchor, trustAnchorVector{
 			Name:         "basic",
-			PrivateHex:   hex.EncodeToString(priv),
+			SeedHex:      hex.EncodeToString(priv.Seed),
 			PublicHex:    hex.EncodeToString(pub),
 			CreatorUUID:  creatorUUID,
 			GroupID:      groupID,
@@ -887,9 +890,9 @@ func main() {
 
 	// --- Pin (#63): same key set listed in two orders, one payload ---
 	{
-		pub, priv := fixedEd25519Key("pin-key-1")
-		pinned1, _ := fixedEd25519Key("pin-target-key-1")
-		pinned2, _ := fixedEd25519Key("pin-target-key-2")
+		pub, priv := fixedCompositeKey("pin-key-1")
+		pinned1, _ := fixedCompositeKey("pin-target-key-1")
+		pinned2, _ := fixedCompositeKey("pin-target-key-2")
 		wrapping := sha256.Sum256([]byte("pin-wrapping-key"))
 		pinnerUUID := "pinner-uuid-1"
 		pinnedUUID := "pinned-uuid-1"
@@ -906,7 +909,7 @@ func main() {
 		}
 		for _, o := range orders {
 			payload := crypto.PinPayload(pinnerUUID, pinnedUUID, pub, wrapping[:], o.keys, o.epoch, "2026-10-21")
-			sig, err := crypto.Sign(priv, crypto.ContextPin, payload)
+			sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextPin, payload)
 			if err != nil {
 				panic(err)
 			}
@@ -916,7 +919,7 @@ func main() {
 			}
 			out.Pin = append(out.Pin, pinVector{
 				Name:              o.name,
-				PrivateHex:        hex.EncodeToString(priv),
+				SeedHex:           hex.EncodeToString(priv.Seed),
 				PublicHex:         hex.EncodeToString(pub),
 				PinnerUUID:        pinnerUUID,
 				PinnedUUID:        pinnedUUID,
@@ -933,14 +936,13 @@ func main() {
 	// --- Verification (#65): two different verified users, so a payload
 	// cannot be mistaken for another user's ---
 	{
-		pub, priv := fixedEd25519Key("verification-key-1")
+		pub, priv := fixedCompositeKey("verification-key-1")
 		for _, tc := range []struct{ name, seed, verified string }{
 			{"first_user", "verification-target-1", "verified-uuid-1"},
 			{"second_user", "verification-target-2", "verified-uuid-2"},
 		} {
 			// The verified user's keys are composite + X-Wing (#402/#406), so
-			// the fingerprint is a real v2 one. The verifier still signs with
-			// Ed25519 until #407.
+			// the fingerprint is a real v2 one.
 			targetSignKey, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(tc.seed))
 			if err != nil {
 				panic(err)
@@ -955,13 +957,13 @@ func main() {
 				panic(err)
 			}
 			payload := crypto.VerificationPayload("verifier-uuid-1", tc.verified, pub, fp, "2026-10-21")
-			sig, err := crypto.Sign(priv, crypto.ContextVerification, payload)
+			sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextVerification, payload)
 			if err != nil {
 				panic(err)
 			}
 			out.Verification = append(out.Verification, verificationVector{
 				Name:            tc.name,
-				PrivateHex:      hex.EncodeToString(priv),
+				SeedHex:         hex.EncodeToString(priv.Seed),
 				PublicHex:       hex.EncodeToString(pub),
 				VerifierUUID:    "verifier-uuid-1",
 				VerifiedUUID:    tc.verified,
@@ -978,10 +980,10 @@ func main() {
 	// --- Key rotation (#62): with a roster, and with an empty one ---
 	{
 		userUUID := "rotating-uuid-1"
-		oldPub, oldPriv := fixedEd25519Key("rotation-old-signing")
-		newPub, newPriv := fixedEd25519Key("rotation-new-signing")
-		oldWrap := fixedX25519Key("rotation-old-wrapping").PublicKey().Bytes()
-		newWrap := fixedX25519Key("rotation-new-wrapping").PublicKey().Bytes()
+		oldPub, oldPriv := fixedCompositeKey("rotation-old-signing")
+		newPub, newPriv := fixedCompositeKey("rotation-new-signing")
+		oldWrap := fixedXWingPublicKey("rotation-old-wrapping")
+		newWrap := fixedXWingPublicKey("rotation-new-wrapping")
 		sigA := fixedSeed("rotation-roster-sig-a")
 		sigB := fixedSeed("rotation-roster-sig-b")
 		cases := []struct {
@@ -1003,21 +1005,21 @@ func main() {
 			}
 			digest := crypto.RosterDigest(entries)
 			payload := crypto.KeyRotationPayload(userUUID, oldPub, oldWrap, newPub, newWrap, "2026-10-21", c.epoch, digest)
-			oldSig, err := crypto.Sign(oldPriv, crypto.ContextKeyRotation, payload)
+			oldSig, err := crypto.CompositeSignDeterministic(oldPriv, crypto.ContextKeyRotation, payload)
 			if err != nil {
 				panic(err)
 			}
-			newSig, err := crypto.Sign(newPriv, crypto.ContextKeyRotation, payload)
+			newSig, err := crypto.CompositeSignDeterministic(newPriv, crypto.ContextKeyRotation, payload)
 			if err != nil {
 				panic(err)
 			}
 			out.KeyRotation = append(out.KeyRotation, keyRotationVector{
 				Name:            c.name,
 				UserUUID:        userUUID,
-				OldPrivateHex:   hex.EncodeToString(oldPriv),
+				OldSeedHex:      hex.EncodeToString(oldPriv.Seed),
 				OldSigningHex:   hex.EncodeToString(oldPub),
 				OldWrappingHex:  hex.EncodeToString(oldWrap),
-				NewPrivateHex:   hex.EncodeToString(newPriv),
+				NewSeedHex:      hex.EncodeToString(newPriv.Seed),
 				NewSigningHex:   hex.EncodeToString(newPub),
 				NewWrappingHex:  hex.EncodeToString(newWrap),
 				UTCDay:          "2026-10-21",
@@ -1034,7 +1036,7 @@ func main() {
 	// --- Handoff wrap AAD (#62): two groups, same user and generation ---
 	{
 		userUUID := "rotating-uuid-1"
-		newWrap := fixedX25519Key("rotation-new-wrapping").PublicKey().Bytes()
+		newWrap := fixedXWingPublicKey("rotation-new-wrapping")
 		for _, tc := range []struct {
 			name, groupID string
 			generation    uint64
@@ -1067,19 +1069,19 @@ func main() {
 
 	// --- Role grant (#34): root grant (empty ref) and a non-root grant ---
 	{
-		pub, priv := fixedEd25519Key("role-grant-key-1")
+		pub, priv := fixedCompositeKey("role-grant-key-1")
 		groupID := "group-uuid-2"
 		creatorUUID := "creator-uuid-1"
 
 		rootGrantSortKey := "GRANT#" + creatorUUID + "#2026-09-06#f0e1d2c3b4a59687"
 		rootPayload := crypto.RoleGrantPayload(groupID, creatorUUID, "admin", rootGrantSortKey, "")
-		rootSig, err := crypto.Sign(priv, crypto.ContextRoleGrant, rootPayload)
+		rootSig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextRoleGrant, rootPayload)
 		if err != nil {
 			panic(err)
 		}
 		out.RoleGrant = append(out.RoleGrant, roleGrantVector{
 			Name:            "root",
-			PrivateHex:      hex.EncodeToString(priv),
+			SeedHex:         hex.EncodeToString(priv.Seed),
 			PublicHex:       hex.EncodeToString(pub),
 			GroupID:         groupID,
 			SubjectUUID:     creatorUUID,
@@ -1094,13 +1096,13 @@ func main() {
 		grantRef := "GRANT#" + creatorUUID + "#2026-09-06#a1b2c3d4e5f6a1b2"
 		nonRootGrantSortKey := "GRANT#" + subjectUUID + "#2026-09-07#1122334455667788"
 		nonRootPayload := crypto.RoleGrantPayload(groupID, subjectUUID, "member", nonRootGrantSortKey, grantRef)
-		nonRootSig, err := crypto.Sign(priv, crypto.ContextRoleGrant, nonRootPayload)
+		nonRootSig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextRoleGrant, nonRootPayload)
 		if err != nil {
 			panic(err)
 		}
 		out.RoleGrant = append(out.RoleGrant, roleGrantVector{
 			Name:            "non_root",
-			PrivateHex:      hex.EncodeToString(priv),
+			SeedHex:         hex.EncodeToString(priv.Seed),
 			PublicHex:       hex.EncodeToString(pub),
 			GroupID:         groupID,
 			SubjectUUID:     subjectUUID,
@@ -1114,18 +1116,18 @@ func main() {
 
 	// --- Rotation start (#178) ---
 	{
-		removerPub, removerPriv := fixedEd25519Key("rotation-start-remover-1")
+		removerPub, removerPriv := fixedCompositeKey("rotation-start-remover-1")
 		groupID := "group-uuid-3"
 		removerUUID := "remover-uuid-1"
 		subjectUUID := "subject-uuid-1"
 		payload := crypto.RotationStartPayload(groupID, removerUUID, subjectUUID, 3)
-		sig, err := crypto.Sign(removerPriv, crypto.ContextRotationStart, payload)
+		sig, err := crypto.CompositeSignDeterministic(removerPriv, crypto.ContextRotationStart, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.RotationStart = append(out.RotationStart, rotationStartVector{
 			Name:         "generation 3",
-			PrivateHex:   hex.EncodeToString(removerPriv),
+			SeedHex:      hex.EncodeToString(removerPriv.Seed),
 			PublicHex:    hex.EncodeToString(removerPub),
 			GroupID:      groupID,
 			RemoverUUID:  removerUUID,
@@ -1138,7 +1140,7 @@ func main() {
 
 	// --- Rotation re-key (#62) ---
 	{
-		adminPub, adminPriv := fixedEd25519Key("rotation-rekey-admin-1")
+		adminPub, adminPriv := fixedCompositeKey("rotation-rekey-admin-1")
 		groupID := "group-uuid-5"
 		adminUUID := "admin-uuid-1"
 		memberUUID := "member-uuid-1"
@@ -1147,13 +1149,13 @@ func main() {
 			{"approval", memberUUID, crypto.RekeyReasonApproval},
 		} {
 			payload := crypto.RotationRekeyPayload(groupID, adminUUID, tc.member, 4, tc.reason)
-			sig, err := crypto.Sign(adminPriv, crypto.ContextRotationRekey, payload)
+			sig, err := crypto.CompositeSignDeterministic(adminPriv, crypto.ContextRotationRekey, payload)
 			if err != nil {
 				panic(err)
 			}
 			out.RotationRekey = append(out.RotationRekey, rotationRekeyVector{
 				Name:         tc.name,
-				PrivateHex:   hex.EncodeToString(adminPriv),
+				SeedHex:      hex.EncodeToString(adminPriv.Seed),
 				PublicHex:    hex.EncodeToString(adminPub),
 				GroupID:      groupID,
 				AdminUUID:    adminUUID,
@@ -1168,7 +1170,7 @@ func main() {
 
 	// --- Wrap record (#280) ---
 	{
-		wrapperPub, wrapperPriv := fixedEd25519Key("wrap-record-wrapper-1")
+		wrapperPub, wrapperPriv := fixedCompositeKey("wrap-record-wrapper-1")
 		groupID := "group-uuid-6"
 		wrapperUUID := "wrapper-uuid-1"
 		memberUUID := "member-uuid-2"
@@ -1180,13 +1182,13 @@ func main() {
 			{"approval", memberUUID, crypto.RekeyReasonApproval, 3},
 		} {
 			payload := crypto.WrapRecordPayload(groupID, wrapperUUID, tc.member, 5, tc.epoch, tc.reason, "2026-10-27")
-			sig, err := crypto.Sign(wrapperPriv, crypto.ContextWrapRecord, payload)
+			sig, err := crypto.CompositeSignDeterministic(wrapperPriv, crypto.ContextWrapRecord, payload)
 			if err != nil {
 				panic(err)
 			}
 			out.WrapRecord = append(out.WrapRecord, wrapRecordVector{
 				Name:         tc.name,
-				PrivateHex:   hex.EncodeToString(wrapperPriv),
+				SeedHex:      hex.EncodeToString(wrapperPriv.Seed),
 				PublicHex:    hex.EncodeToString(wrapperPub),
 				GroupID:      groupID,
 				WrapperUUID:  wrapperUUID,
@@ -1203,9 +1205,9 @@ func main() {
 
 	// --- Admission (#178) ---
 	{
-		inviterPub, inviterPriv := fixedEd25519Key("admission-inviter-1")
-		inviteePub, _ := fixedEd25519Key("admission-invitee-1")
-		inviteeX := fixedX25519Key("admission-invitee-1").PublicKey().Bytes()
+		inviterPub, inviterPriv := fixedCompositeKey("admission-inviter-1")
+		inviteePub, _ := fixedCompositeKey("admission-invitee-1")
+		inviteeX := fixedXWingPublicKey("admission-invitee-1")
 		groupID := "group-uuid-4"
 		inviterUUID := "inviter-uuid-1"
 		inviteeUUID := "invitee-uuid-1"
@@ -1226,32 +1228,32 @@ func main() {
 			{"admitted under a rotated group key", grantRef, 3},
 		} {
 			payload := crypto.AdmissionPayload(groupID, inviterUUID, inviteeUUID, inviteePub, inviteeX, inviteID, tc.ref, day, tc.generation)
-			sig, err := crypto.Sign(inviterPriv, crypto.ContextAdmission, payload)
+			sig, err := crypto.CompositeSignDeterministic(inviterPriv, crypto.ContextAdmission, payload)
 			if err != nil {
 				panic(err)
 			}
 			out.Admission = append(out.Admission, admissionVector{
-				Name:            tc.name,
-				PrivateHex:      hex.EncodeToString(inviterPriv),
-				PublicHex:       hex.EncodeToString(inviterPub),
-				GroupID:         groupID,
-				InviterUUID:     inviterUUID,
-				InviteeUUID:     inviteeUUID,
-				InviteeEdHex:    hex.EncodeToString(inviteePub),
-				InviteeXHex:     hex.EncodeToString(inviteeX),
-				InviteID:        inviteID,
-				InviterGrantRef: tc.ref,
-				Day:             day,
-				Generation:      tc.generation,
-				PayloadHex:      hex.EncodeToString(payload),
-				SignatureHex:    hex.EncodeToString(sig),
+				Name:              tc.name,
+				SeedHex:           hex.EncodeToString(inviterPriv.Seed),
+				PublicHex:         hex.EncodeToString(inviterPub),
+				GroupID:           groupID,
+				InviterUUID:       inviterUUID,
+				InviteeUUID:       inviteeUUID,
+				InviteeSigningHex: hex.EncodeToString(inviteePub),
+				InviteeXHex:       hex.EncodeToString(inviteeX),
+				InviteID:          inviteID,
+				InviterGrantRef:   tc.ref,
+				Day:               day,
+				Generation:        tc.generation,
+				PayloadHex:        hex.EncodeToString(payload),
+				SignatureHex:      hex.EncodeToString(sig),
 			})
 		}
 	}
 
 	// --- Successor designation and claim (#161) ---
 	{
-		adminPub, adminPriv := fixedEd25519Key("successor-designation-admin-1")
+		adminPub, adminPriv := fixedCompositeKey("successor-designation-admin-1")
 		groupID := "group-uuid-2"
 		adminUUID := "admin-uuid-1"
 		successorUUID := "successor-uuid-1"
@@ -1259,13 +1261,13 @@ func main() {
 
 		designationSortKey := "DESIGNATION#" + adminUUID + "#2026-09-10#0a1b2c3d4e5f6071"
 		payload := crypto.SuccessorDesignationPayload(groupID, adminUUID, successorUUID, 90, designationSortKey, adminGrantRef)
-		sig, err := crypto.Sign(adminPriv, crypto.ContextSuccessorDesignation, payload)
+		sig, err := crypto.CompositeSignDeterministic(adminPriv, crypto.ContextSuccessorDesignation, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.SuccessorDesignation = append(out.SuccessorDesignation, successorDesignationVector{
 			Name:               "named",
-			PrivateHex:         hex.EncodeToString(adminPriv),
+			SeedHex:            hex.EncodeToString(adminPriv.Seed),
 			PublicHex:          hex.EncodeToString(adminPub),
 			GroupID:            groupID,
 			AdminUUID:          adminUUID,
@@ -1279,13 +1281,13 @@ func main() {
 
 		revokeSortKey := "DESIGNATION#" + adminUUID + "#2026-09-12#7f6e5d4c3b2a1908"
 		revokePayload := crypto.SuccessorDesignationPayload(groupID, adminUUID, "", 30, revokeSortKey, adminGrantRef)
-		revokeSig, err := crypto.Sign(adminPriv, crypto.ContextSuccessorDesignation, revokePayload)
+		revokeSig, err := crypto.CompositeSignDeterministic(adminPriv, crypto.ContextSuccessorDesignation, revokePayload)
 		if err != nil {
 			panic(err)
 		}
 		out.SuccessorDesignation = append(out.SuccessorDesignation, successorDesignationVector{
 			Name:               "revocation",
-			PrivateHex:         hex.EncodeToString(adminPriv),
+			SeedHex:            hex.EncodeToString(adminPriv.Seed),
 			PublicHex:          hex.EncodeToString(adminPub),
 			GroupID:            groupID,
 			AdminUUID:          adminUUID,
@@ -1297,16 +1299,16 @@ func main() {
 			SignatureHex:       hex.EncodeToString(revokeSig),
 		})
 
-		succPub, succPriv := fixedEd25519Key("successor-claim-1")
+		succPub, succPriv := fixedCompositeKey("successor-claim-1")
 		claimSortKey := "GRANT#" + successorUUID + "#2026-12-09#1122334455667788"
 		claimPayload := crypto.SuccessorClaimPayload(groupID, successorUUID, designationSortKey, claimSortKey)
-		claimSig, err := crypto.Sign(succPriv, crypto.ContextSuccessorClaim, claimPayload)
+		claimSig, err := crypto.CompositeSignDeterministic(succPriv, crypto.ContextSuccessorClaim, claimPayload)
 		if err != nil {
 			panic(err)
 		}
 		out.SuccessorClaim = append(out.SuccessorClaim, successorClaimVector{
 			Name:               "claim",
-			PrivateHex:         hex.EncodeToString(succPriv),
+			SeedHex:            hex.EncodeToString(succPriv.Seed),
 			PublicHex:          hex.EncodeToString(succPub),
 			GroupID:            groupID,
 			SuccessorUUID:      successorUUID,
@@ -1486,19 +1488,19 @@ func main() {
 
 	// --- Invite creation (#38) ---
 	{
-		pub, priv := fixedEd25519Key("invite-creation-key-1")
+		pub, priv := fixedCompositeKey("invite-creation-key-1")
 		inviteID := "invite-uuid-1"
 		groupID := "group-uuid-2"
 		expiresAt := "2026-09-13T00:00:00Z"
 
 		payload := crypto.InviteCreationPayload(inviteID, groupID, pub, expiresAt)
-		sig, err := crypto.Sign(priv, crypto.ContextInvite, payload)
+		sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextInvite, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.InviteCreation = append(out.InviteCreation, inviteCreationVector{
 			Name:         "basic",
-			PrivateHex:   hex.EncodeToString(priv),
+			SeedHex:      hex.EncodeToString(priv.Seed),
 			PublicHex:    hex.EncodeToString(pub),
 			InviteID:     inviteID,
 			GroupID:      groupID,
@@ -1510,81 +1512,79 @@ func main() {
 
 	// --- Invite acceptance (#39) ---
 	{
-		pub, priv := fixedEd25519Key("invite-acceptance-key-1")
-		invitedEd25519Pub, _ := fixedEd25519Key("invite-acceptance-invited-ed25519-1")
-		invitedX25519Priv := fixedX25519Key("invite-acceptance-invited-x25519-1")
-		invitedX25519Pub := invitedX25519Priv.PublicKey().Bytes()
+		pub, priv := fixedCompositeKey("invite-acceptance-key-1")
+		invitedSigningPub, _ := fixedCompositeKey("invite-acceptance-invited-signing-1")
+		invitedWrappingPub := fixedXWingPublicKey("invite-acceptance-invited-wrapping-1")
 		inviteID := "invite-uuid-1"
 
-		payload := crypto.InviteAcceptancePayload(inviteID, invitedEd25519Pub, invitedX25519Pub)
-		sig, err := crypto.Sign(priv, crypto.ContextInvite, payload)
+		payload := crypto.InviteAcceptancePayload(inviteID, invitedSigningPub, invitedWrappingPub)
+		sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextInvite, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.InviteAcceptance = append(out.InviteAcceptance, inviteAcceptanceVector{
-			Name:                 "basic",
-			PrivateHex:           hex.EncodeToString(priv),
-			PublicHex:            hex.EncodeToString(pub),
-			InviteID:             inviteID,
-			InvitedEd25519PubHex: hex.EncodeToString(invitedEd25519Pub),
-			InvitedX25519PubHex:  hex.EncodeToString(invitedX25519Pub),
-			PayloadHex:           hex.EncodeToString(payload),
-			SignatureHex:         hex.EncodeToString(sig),
+			Name:                  "basic",
+			SeedHex:               hex.EncodeToString(priv.Seed),
+			PublicHex:             hex.EncodeToString(pub),
+			InviteID:              inviteID,
+			InvitedSigningPubHex:  hex.EncodeToString(invitedSigningPub),
+			InvitedWrappingPubHex: hex.EncodeToString(invitedWrappingPub),
+			PayloadHex:            hex.EncodeToString(payload),
+			SignatureHex:          hex.EncodeToString(sig),
 		})
 	}
 
 	// --- Join request (#72) ---
 	{
-		pub, priv := fixedEd25519Key("join-request-key-1")
-		requesterX25519Priv := fixedX25519Key("join-request-x25519-1")
-		requesterX25519Pub := requesterX25519Priv.PublicKey().Bytes()
+		pub, priv := fixedCompositeKey("join-request-key-1")
+		requesterWrappingPub := fixedXWingPublicKey("join-request-wrapping-1")
 		requestID := "request-uuid-1"
 		groupID := "group-uuid-1"
 		requesterUserID := "requester-uuid-1"
 
-		payload := crypto.JoinRequestPayload(requestID, groupID, requesterUserID, pub, requesterX25519Pub)
-		sig, err := crypto.Sign(priv, crypto.ContextJoinRequest, payload)
+		payload := crypto.JoinRequestPayload(requestID, groupID, requesterUserID, pub, requesterWrappingPub)
+		sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextJoinRequest, payload)
 		if err != nil {
 			panic(err)
 		}
 		out.JoinRequest = append(out.JoinRequest, joinRequestVector{
-			Name:                   "basic",
-			PrivateHex:             hex.EncodeToString(priv),
-			PublicHex:              hex.EncodeToString(pub),
-			RequestID:              requestID,
-			GroupID:                groupID,
-			RequesterUserID:        requesterUserID,
-			RequesterEd25519PubHex: hex.EncodeToString(pub),
-			RequesterX25519PubHex:  hex.EncodeToString(requesterX25519Pub),
-			PayloadHex:             hex.EncodeToString(payload),
-			SignatureHex:           hex.EncodeToString(sig),
+			Name:                    "basic",
+			SeedHex:                 hex.EncodeToString(priv.Seed),
+			PublicHex:               hex.EncodeToString(pub),
+			RequestID:               requestID,
+			GroupID:                 groupID,
+			RequesterUserID:         requesterUserID,
+			RequesterSigningPubHex:  hex.EncodeToString(pub),
+			RequesterWrappingPubHex: hex.EncodeToString(requesterWrappingPub),
+			PayloadHex:              hex.EncodeToString(payload),
+			SignatureHex:            hex.EncodeToString(sig),
 		})
 	}
 
 	// --- Invite MAC (PR #146 round-1 review's blocking finding #1) ---
 	{
-		inviterSeed := fixedSeed("invite-mac-inviter-1")[:ed25519.SeedSize]
-		invitedEd25519Pub, _ := fixedEd25519Key("invite-mac-invited-ed25519-1")
-		invitedX25519Priv := fixedX25519Key("invite-mac-invited-x25519-1")
-		invitedX25519Pub := invitedX25519Priv.PublicKey().Bytes()
+		// The MAC key comes from the inviter's composite signing seed (#407).
+		inviterSeed := fixedSeed("invite-mac-inviter-1")[:crypto.CompositeSeedSize]
+		invitedSigningPub, _ := fixedCompositeKey("invite-mac-invited-signing-1")
+		invitedWrappingPub := fixedXWingPublicKey("invite-mac-invited-wrapping-1")
 		inviteID := "invite-uuid-mac-1"
 
 		macKey, err := crypto.DeriveInviteMACKey(inviterSeed, inviteID)
 		if err != nil {
 			panic(err)
 		}
-		payload := crypto.InviteAcceptancePayload(inviteID, invitedEd25519Pub, invitedX25519Pub)
+		payload := crypto.InviteAcceptancePayload(inviteID, invitedSigningPub, invitedWrappingPub)
 		mac := crypto.ComputeInviteMAC(macKey, payload)
 
 		out.InviteMAC = append(out.InviteMAC, inviteMACVector{
-			Name:                 "basic",
-			InviterSeedHex:       hex.EncodeToString(inviterSeed),
-			InviteID:             inviteID,
-			InvitedEd25519PubHex: hex.EncodeToString(invitedEd25519Pub),
-			InvitedX25519PubHex:  hex.EncodeToString(invitedX25519Pub),
-			MACKeyHex:            hex.EncodeToString(macKey),
-			PayloadHex:           hex.EncodeToString(payload),
-			MACHex:               hex.EncodeToString(mac),
+			Name:                  "basic",
+			InviterSeedHex:        hex.EncodeToString(inviterSeed),
+			InviteID:              inviteID,
+			InvitedSigningPubHex:  hex.EncodeToString(invitedSigningPub),
+			InvitedWrappingPubHex: hex.EncodeToString(invitedWrappingPub),
+			MACKeyHex:             hex.EncodeToString(macKey),
+			PayloadHex:            hex.EncodeToString(payload),
+			MACHex:                hex.EncodeToString(mac),
 		})
 	}
 

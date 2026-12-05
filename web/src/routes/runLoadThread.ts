@@ -28,8 +28,9 @@
 
 import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, ThreadResponse, WireLiveComment, WireReaction } from '@/lib/api/groups'
-import { checkCommentSignature, commentTimeSuspect } from '@/lib/crypto/comment-check'
+import { commentTimeSuspect } from '@/lib/crypto/comment-check'
 import { groupOfPostId } from '@/lib/crypto/post-check'
+import { checkSignaturesOrUnchecked, type SignatureCheck } from '@/lib/crypto/signature-check'
 import type { OpenedComment, OpenedReaction } from '@/lib/crypto/worker-protocol'
 import { isLiveKeysError } from './runListGroups'
 import type { AuthorCheck, ListPostsDeps, PostSignature } from './runListPosts'
@@ -73,6 +74,8 @@ export interface LoadThreadDeps {
       readonly ciphertext: string
     }[]
   }) => Promise<readonly OpenedReaction[]>
+  /** As ListPostsDeps.checkSignatures: the worker, one call per page (#407). */
+  readonly checkSignatures: ListPostsDeps['checkSignatures']
   readonly selfUserId: string
 }
 
@@ -264,12 +267,44 @@ export async function loadThreadPage(
       ),
     ),
   )
+  // One worker call for the page's signatures. A malformed path is invalid and
+  // an author whose keys were not read is unchecked, both without one.
+  const checked = wire.filter(
+    (c) => commentDepth(c.path) > 0 && authors.get(c.authorUserId)!.kind !== 'unchecked',
+  )
+  const verdicts = await checkSignaturesOrUnchecked(
+    deps.checkSignatures,
+    checked.map((c): SignatureCheck => {
+      const author = authors.get(c.authorUserId)!
+      return {
+        kind: 'comment',
+        input: {
+          groupId,
+          authorUserId: c.authorUserId,
+          path: c.path,
+          generation: c.generation,
+          signedDay: c.signedDay,
+          ciphertext: c.ciphertext,
+          signature: c.signature,
+          author: author.kind === 'keys' ? author.keys : undefined,
+        },
+      }
+    }),
+  )
+  const verdictOf = new Map(checked.map((c, i) => [c, verdicts[i]!] as const))
   return {
     ok: true,
     comments: page.comments.map((c) => {
       if (c.deleted === true) return tombstone(c.path)
       const o = openedOf.get(c) ?? { kind: 'unreadable' }
-      return viewOf(c, o, authors.get(c.authorUserId)!, groupId)
+      const author = authors.get(c.authorUserId)!
+      const signature: PostSignature =
+        commentDepth(c.path) <= 0
+          ? { kind: 'invalid' }
+          : author.kind === 'unchecked'
+            ? { kind: 'unchecked', reason: author.reason }
+            : verdictOf.get(c)!
+      return viewOf(c, o, author, signature)
     }),
     reactions: wireReactions.map((x, i) => reactionViewOf(x, openedReactions[i])),
     ...nextCursor,
@@ -292,24 +327,10 @@ function viewOf(
   c: WireLiveComment,
   o: OpenedComment,
   author: AuthorCheck,
-  groupId: string,
+  signature: PostSignature,
 ): CommentView {
   const depth = commentDepth(c.path)
   const wellFormed = depth > 0
-  const signature: PostSignature = !wellFormed
-    ? { kind: 'invalid' }
-    : author.kind === 'unchecked'
-      ? { kind: 'unchecked', reason: author.reason }
-      : checkCommentSignature({
-          groupId,
-          authorUserId: c.authorUserId,
-          path: c.path,
-          generation: c.generation,
-          signedDay: c.signedDay,
-          ciphertext: c.ciphertext,
-          signature: c.signature,
-          author: author.keys,
-        })
   return {
     path: c.path,
     depth,

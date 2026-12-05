@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign, type SigningKey } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { type CompositeSigningKey, compositeSign } from './composite.js'
 import {
   evaluatePin,
   pinPayload,
@@ -12,7 +13,7 @@ import {
   type PinRecord,
   type ServedUserKeys,
 } from './pin.js'
-import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -28,8 +29,8 @@ const b64 = bytesToBase64
 const DAY = '2026-10-21'
 
 function served(
-  current: SigningKey,
-  superseded: SigningKey[],
+  current: CompositeSigningKey,
+  superseded: CompositeSigningKey[],
   wrapping = wrapA,
   keyEpoch = 0,
 ): ServedUserKeys {
@@ -43,12 +44,12 @@ function served(
 
 function makePin(
   opts: {
-    signer?: SigningKey
+    signer?: CompositeSigningKey
     pinner?: string
     pinned?: string
-    keys?: SigningKey[]
+    keys?: CompositeSigningKey[]
     wrapping?: Uint8Array
-    recordedSigner?: SigningKey
+    recordedSigner?: CompositeSigningKey
     keyEpoch?: number
     day?: string
     recordedDay?: string
@@ -71,7 +72,7 @@ function makePin(
     signingPublicKeys: keys.map((k) => b64(k.publicKey)),
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64((opts.recordedSigner ?? signer).publicKey),
-    signature: b64(sign(signer, SigningContext.Pin, payload)),
+    signature: b64(compositeSign(signer, SigningContext.Pin, payload)),
     keyEpoch: opts.keyEpoch ?? 0,
     signedDay: opts.recordedDay ?? opts.day ?? DAY,
   }
@@ -149,7 +150,7 @@ describe('evaluatePin', () => {
 
   it('a pin signed under the v1 pin context is bad-signature', () => {
     const payload = pinPayload(ME, BOB, me.publicKey, wrapA, [bob.publicKey], 0, DAY)
-    const v1 = b64(sign(me, 'underground-bb:pin:v1' as never, payload))
+    const v1 = b64(compositeSign(me, 'underground-bb:pin:v1' as never, payload))
     expect(run({ ...makePin(), signature: v1 }, served(bob, []))).toBe('bad-signature')
   })
 
@@ -169,6 +170,13 @@ describe('evaluatePin', () => {
     for (let i = 0; i < sig.length; i++) sig[i] = atob(pin.signature).charCodeAt(i)
     sig[0] = sig[0]! ^ 1
     expect(run({ ...pin, signature: b64(sig) }, served(bob, []))).toBe('bad-signature')
+  })
+
+  it('a broken ML-DSA half under a valid Ed25519 half is bad-signature (#407)', () => {
+    const pin = makePin()
+    expect(run({ ...pin, signature: breakMLDSAHalf(pin.signature) }, served(bob, []))).toBe(
+      'bad-signature',
+    )
   })
 
   it('a pin rewritten by the server to match a substituted key is bad-signature', () => {

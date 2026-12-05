@@ -112,7 +112,7 @@ func seedDesignation(t *testing.T, h *Handler, gid string, admin registeredUser,
 func signedClaim(t *testing.T, succ registeredUser, gid, designationSK string, day time.Time) claimDesignationRequest {
 	t.Helper()
 	claimSK := testGrantSortKey(t, succ.userID, day)
-	sig, err := crypto.Sign(succ.signPriv, crypto.ContextSuccessorClaim,
+	sig, err := crypto.CompositeSign(succ.signKey, crypto.ContextSuccessorClaim,
 		crypto.SuccessorClaimPayload(gid, succ.userID, designationSK, claimSK))
 	if err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestClaimDesignationBadInput(t *testing.T) {
 	w := newClaimWorld(t)
 	good := signedClaim(t, w.bob, w.gid, w.designation, time.Now())
 	resign := func(r *claimDesignationRequest) {
-		sig, _ := crypto.Sign(w.bob.signPriv, crypto.ContextSuccessorClaim,
+		sig, _ := crypto.CompositeSign(w.bob.signKey, crypto.ContextSuccessorClaim,
 			crypto.SuccessorClaimPayload(w.gid, w.bob.userID, r.DesignationSortKey, r.ClaimSortKey))
 		r.Signature = base64.StdEncoding.EncodeToString(sig)
 	}
@@ -504,17 +504,18 @@ func TestClaimDesignationBadInput(t *testing.T) {
 			if other == w.designation {
 				other = w.designation[:len(w.designation)-1] + "1"
 			}
-			sig, _ := crypto.Sign(w.bob.signPriv, crypto.ContextSuccessorClaim,
+			sig, _ := crypto.CompositeSign(w.bob.signKey, crypto.ContextSuccessorClaim,
 				crypto.SuccessorClaimPayload(w.gid, w.bob.userID, other, r.ClaimSortKey))
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 		}, 400, ""},
+		{"ML-DSA half broken", func(r *claimDesignationRequest) { r.Signature = breakMLDSAHalf(t, r.Signature) }, 400, ""},
 		{"signed by someone else", func(r *claimDesignationRequest) {
-			sig, _ := crypto.Sign(w.owner.signPriv, crypto.ContextSuccessorClaim,
+			sig, _ := crypto.CompositeSign(w.owner.signKey, crypto.ContextSuccessorClaim,
 				crypto.SuccessorClaimPayload(w.gid, w.bob.userID, r.DesignationSortKey, r.ClaimSortKey))
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 		}, 400, ""},
 		{"signed under the role-grant context", func(r *claimDesignationRequest) {
-			sig, _ := crypto.Sign(w.bob.signPriv, crypto.ContextRoleGrant,
+			sig, _ := crypto.CompositeSign(w.bob.signKey, crypto.ContextRoleGrant,
 				crypto.SuccessorClaimPayload(w.gid, w.bob.userID, r.DesignationSortKey, r.ClaimSortKey))
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 		}, 400, ""},

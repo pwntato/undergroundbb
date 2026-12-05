@@ -24,8 +24,8 @@ import type { CreateDMBody, IncomingDM } from '@/lib/api/dms'
 import type { CreateGroupRequest, CreateGroupResponse } from '@/lib/api/groups'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
-import { verifyRecord } from '@/lib/crypto/halves'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeVerify } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { admissionPayload } from '@/lib/crypto/group'
 import { evaluatePin, servedSigningKeySet } from '@/lib/crypto/pin'
@@ -284,7 +284,7 @@ export async function runStartDM(
       userId: deps.selfUserId,
       groupId: material.groupId,
       subjectUserId: recipientUserId,
-      subjectEd25519PublicKey: found.served.signingPublicKey,
+      subjectSigningPublicKey: found.served.signingPublicKey,
       subjectWrappingPublicKey: found.served.wrappingPublicKey,
       inviteId: material.requestId,
       inviterGrantRef: signed.rootGrantSortKey,
@@ -446,7 +446,7 @@ async function verifyIncoming(deps: AcceptDMDeps, dm: IncomingDM): Promise<Verif
   let x: Uint8Array
   let signature: Uint8Array
   try {
-    ed = base64ToBytes(dm.recipientEd25519PublicKey)
+    ed = base64ToBytes(dm.recipientSigningPublicKey)
     x = base64ToBytes(dm.recipientWrappingPublicKey)
     signature = base64ToBytes(dm.admissionSignature)
   } catch {
@@ -485,7 +485,7 @@ async function verifyIncoming(deps: AcceptDMDeps, dm: IncomingDM): Promise<Verif
   // before the sender rotated cannot be opened; the sender sends it again.
   if (admissionDayStart(dm.admissionDay) === null) return { ok: false, kind: 'badAdmission' }
   const verifies = (key: Uint8Array): boolean =>
-    verifyRecord(key, ed25519.SigningContext.Admission, payload, signature)
+    compositeVerify(key, SigningContext.Admission, payload, signature)
   if (!verifies(base64ToBytes(found.served.signingPublicKey))) {
     // Signed by a key they have since replaced: say so, rather than calling it a forgery.
     return found.signingKeys.some(verifies)

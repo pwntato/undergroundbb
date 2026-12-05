@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { sign, SigningContext } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { compositeSign } from './composite.js'
 import { evaluatePin, pinPayload, type PinRecord } from './pin.js'
 import {
   evaluateVerification,
@@ -19,7 +20,7 @@ import {
 } from './own-history.js'
 import { keysOnDay } from './grant-chain.js'
 import { makeKeyChange, rowId, wrapForEpoch } from './own-history.testkit.js'
-import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -33,7 +34,7 @@ const bobKey = testSigningKey()
 
 function pinBy(signer: typeof k0, day: string): { pin: PinRecord; id: Uint8Array } {
   const payload = pinPayload(ME, BOB, signer.publicKey, wrap, [bobKey.publicKey], 0, day)
-  const signature = sign(signer, SigningContext.Pin, payload)
+  const signature = compositeSign(signer, SigningContext.Pin, payload)
   return {
     pin: {
       pinnedUserId: BOB,
@@ -90,6 +91,23 @@ describe('buildOwnKeyHistory', () => {
         rosters: [],
       }),
     ).toBeNull()
+  })
+
+  it('rejects a link with the ML-DSA half of either signature broken (#407)', () => {
+    const a = makeKeyChange({ userId: ME, from: k0, to: k1, epoch: 1, day: '2026-10-01' })
+    for (const broken of [
+      { ...a.change, oldSignature: breakMLDSAHalf(a.change.oldSignature) },
+      { ...a.change, newSignature: breakMLDSAHalf(a.change.newSignature) },
+    ]) {
+      expect(
+        buildOwnKeyHistory({
+          userId: ME,
+          ownSigningKey: k1.publicKey,
+          changes: [broken],
+          rosters: [],
+        }),
+      ).toBeNull()
+    }
   })
 
   it('rejects a link whose new-key signature does not verify', () => {
@@ -343,7 +361,7 @@ describe('evaluatePin with a superseded signer', () => {
 describe('evaluateVerification with a superseded signer', () => {
   function record(day: string) {
     const payload = verificationPayload(ME, BOB, k0.publicKey, 'fp', day)
-    const signature = sign(k0, SigningContext.Verification, payload)
+    const signature = compositeSign(k0, SigningContext.Verification, payload)
     const rec: VerificationRecord = {
       verifiedUserId: BOB,
       fingerprint: 'fp',

@@ -8,14 +8,14 @@
 // deleted.
 
 import { useEffect, useState } from 'react'
-import { getUsers } from '@/lib/api/users'
+import { getUsersBatch } from '@/lib/api/users'
 
 const cache = new Map<string, string>()
 
 /** Reads and caches every id not already known; returns the ids it resolved. Never throws. */
 export async function resolveUsernames(
   ids: readonly string[],
-  fetchUsers: typeof getUsers = getUsers,
+  fetchUsers: typeof getUsersBatch = getUsersBatch,
 ): Promise<ReadonlyMap<string, string>> {
   const wanted = [...new Set(ids)].filter((id) => !cache.has(id))
   if (wanted.length > 0) {

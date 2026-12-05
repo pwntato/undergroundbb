@@ -3,10 +3,10 @@
 // UndergroundBB is end-to-end encrypted: the browser holds the private keys and
 // does all encryption and decryption. The server never sees a password, a
 // password-derived key, a group key, or any plaintext. What remains server-side
-// is verification only — checking Ed25519 signatures over authentication
+// is verification only — checking composite signatures over authentication
 // challenges, invites, acceptances and posts against stored public keys.
 //
-// The primitives here (AES-256-GCM, Ed25519 and composite Ed25519 + ML-DSA-65
+// The primitives here (AES-256-GCM, composite Ed25519 + ML-DSA-65
 // signatures, X-Wing hybrid key wrapping, plus the
 // SignedPayload and Fingerprint encodings) are checked against fixed vectors
 // in testdata/vectors.json (vectors_test.go, #20). The TypeScript

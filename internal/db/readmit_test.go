@@ -16,7 +16,7 @@ import (
 func readmitInput(g string) ReadmitMemberInput {
 	return ReadmitMemberInput{
 		GroupID: g, SubjectUserID: "bob",
-		SubjectEd25519: []byte("ed-bob"), SubjectWrappingPublicKey: []byte("x-bob"),
+		SubjectSigningPublicKey: []byte("ed-bob"), SubjectWrappingPublicKey: []byte("x-bob"),
 		CallerUserID: "a1", CallerGeneration: 0, CallerGrantRef: "GRANT#a1#2026-01-01#1",
 		InviteID: "readmit-1", Day: "2026-10-09", Signature: []byte("sig-new"),
 	}

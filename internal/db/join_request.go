@@ -80,7 +80,7 @@ type CreateJoinRequestInput struct {
 	GroupID           string
 	RequesterUserID   string
 	RequestID         string
-	Ed25519PublicKey  []byte
+	SigningPublicKey  []byte
 	WrappingPublicKey []byte
 	Signature         []byte
 	RequesterKeyEpoch uint64
@@ -105,7 +105,7 @@ func (c *Client) CreateJoinRequest(ctx context.Context, in CreateJoinRequestInpu
 		GroupID:           in.GroupID,
 		RequesterUserID:   in.RequesterUserID,
 		Status:            models.JoinRequestPending,
-		Ed25519PublicKey:  in.Ed25519PublicKey,
+		SigningPublicKey:  in.SigningPublicKey,
 		WrappingPublicKey: in.WrappingPublicKey,
 		Signature:         in.Signature,
 	}

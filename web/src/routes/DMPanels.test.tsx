@@ -71,7 +71,7 @@ describe('IncomingDMsPanel', () => {
     groupId: 'g1',
     senderUserId: 'aaaaaaaa-1111-4222-8333-444444444444',
     requestId: 'r1',
-    recipientEd25519PublicKey: 'e',
+    recipientSigningPublicKey: 'e',
     recipientWrappingPublicKey: 'x',
     wrappedGroupKey: { kemCiphertext: 'a', nonce: 'b', ciphertext: 'c' },
     admissionDay: '2026-11-09',

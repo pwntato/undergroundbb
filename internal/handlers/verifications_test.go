@@ -34,7 +34,7 @@ func signedVerificationOver(t *testing.T, verifier registeredUser, verifiedID, f
 func signedVerificationAt(t *testing.T, verifier registeredUser, verifiedID, fp, day string) verificationRequest {
 	t.Helper()
 	payload := crypto.VerificationPayload(verifier.userID, verifiedID, verifier.signPub, fp, day)
-	sig, err := crypto.Sign(verifier.signPriv, crypto.ContextVerification, payload)
+	sig, err := crypto.CompositeSign(verifier.signKey, crypto.ContextVerification, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +137,12 @@ func TestPutVerificationRejectsBadInput(t *testing.T) {
 	}
 	if rec := put(cookie, "/api/verifications/"+"00000000-0000-4000-8000-000000000000", good); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown user: %d, want 404", rec.Code)
+	}
+
+	brokenMLDSA := good
+	brokenMLDSA.Signature = breakMLDSAHalf(t, good.Signature)
+	if rec := put(cookie, path, brokenMLDSA); rec.Code != http.StatusBadRequest {
+		t.Errorf("ML-DSA half broken: %d, want 400", rec.Code)
 	}
 
 	// A signature made over a different verified user does not verify here.

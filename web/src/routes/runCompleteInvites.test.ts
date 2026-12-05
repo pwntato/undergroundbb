@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/auth'
 import type { PendingInviteCompletion } from '@/lib/api/invites'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign } from '@/lib/crypto/composite'
 import { inviteAcceptancePayload } from '@/lib/crypto/invite'
 import {
   CLOCK_SKEW_REASON,
@@ -9,7 +10,11 @@ import {
   type CompleteInvitesDeps,
   type OwnMembershipForCompletion,
 } from './runCompleteInvites'
-import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
+import {
+  breakMLDSAHalf,
+  fixedSigningKey,
+  fixedWrappingPublicKey,
+} from '@/lib/crypto/identity.testkit'
 
 const USER_ID = 'inviter-uuid-1'
 const GROUP_ID = 'group-uuid-1'
@@ -34,17 +39,17 @@ function realPendingInvite(): PendingInviteCompletion {
   const key = fixedSigningKey(4)
   const wrappingPub = fixedWrappingPublicKey(6)
   const payload = inviteAcceptancePayload(INVITE_ID, key.publicKey, wrappingPub)
-  const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
+  const signature = compositeSign(key, SigningContext.Invite, payload)
   return {
     inviteId: INVITE_ID,
     groupId: GROUP_ID,
     invitedUserId: INVITED_USER_ID,
-    invitedEd25519PublicKey: toBase64(key.publicKey),
+    invitedSigningPublicKey: toBase64(key.publicKey),
     invitedWrappingPublicKey: toBase64(wrappingPub),
     acceptanceSignature: toBase64(signature),
     // completeInviteCrypto (stubbed below) is what actually checks this in
     // production -- this test suite is only exercising
-    // runCompleteInvites.ts's OWN orchestration (the Ed25519 re-verify,
+    // runCompleteInvites.ts's OWN orchestration (the composite re-verify,
     // the getOwnMembership/completeInviteCrypto/completeInvite call
     // sequence), so a fixed placeholder is enough everywhere except
     // credential-material.test.ts, which is where inviteMAC's real
@@ -85,7 +90,7 @@ describe('runCompleteInvites', () => {
       ownWrappedGroupKey: WRAPPED_KEY,
       ownGeneration: 0,
       invitedUserId: INVITED_USER_ID,
-      invitedEd25519PublicKey: expect.any(String),
+      invitedSigningPublicKey: expect.any(String),
       invitedWrappingPublicKey: expect.any(String),
       inviteMAC: expect.any(String),
       inviterGrantRef: GRANT_REF,
@@ -119,6 +124,21 @@ describe('runCompleteInvites', () => {
   // and the invite must be skipped (not completed) rather than wrapping to
   // a key nobody actually signed for. Without this check, a corrupted or
   // maliciously altered stored row would silently be trusted.
+  it('skips an invite whose acceptance signature has a broken ML-DSA half (#407)', async () => {
+    const invite = realPendingInvite()
+    const broken: PendingInviteCompletion = {
+      ...invite,
+      acceptanceSignature: breakMLDSAHalf(invite.acceptanceSignature),
+    }
+    const deps = makeDeps({
+      pendingInviteCompletions: vi.fn().mockResolvedValue({ invites: [broken] }),
+    })
+    expect(await runCompleteInvites(deps)).toEqual([
+      { inviteId: INVITE_ID, ok: false, reason: 'acceptance signature does not verify' },
+    ])
+    expect(deps.completeInvite).not.toHaveBeenCalled()
+  })
+
   it('skips an invite whose acceptance signature does not verify', async () => {
     const invite = realPendingInvite()
     const tampered: PendingInviteCompletion = {

@@ -63,7 +63,7 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 		groupNotFound(w)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, int64(h.postCiphertextLimit())*2+4096)
+	r.Body = http.MaxBytesReader(w, r.Body, int64(h.postCiphertextLimit())*2+4096+compositeSignatureB64Len)
 	var req createPostRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteError(w, http.StatusBadRequest, "malformed request body")
@@ -122,13 +122,13 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "ciphertext: too short to hold a post")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
 	}
 	payload := crypto.SignedPayload(userID, groupID, req.SortKey, uint64(req.Generation), day.Format("2006-01-02"), ciphertext)
-	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextPost, payload, sig) {
+	if !crypto.CompositeVerify(self.SigningPublicKey, crypto.ContextPost, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against your current signing key", "bad_signature")
 		return
 	}
