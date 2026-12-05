@@ -55,14 +55,14 @@ import {
 } from './recovery-code.js'
 import * as ed25519 from './ed25519.js'
 import {
-  generateWrappingKey,
-  unwrap,
-  wrap,
-  wrappingKeyFromPrivate,
-  KEY_LEN as X25519_KEY_LEN,
-  type Wrapped,
-  type WrappingKey,
-} from './x25519.js'
+  compositeSign,
+  compositeSigningKeyFromSeed,
+  generateCompositeSigningKey,
+  type CompositeSigningKey,
+} from './composite.js'
+import { memberUnwrapKey, recordSigningKey, wrapToIdentity } from './halves.js'
+import { unwrap, type Wrapped, type WrappingKey } from './x25519.js'
+import { generateXWingKey, xwingKeyFromSeed, type XWingKey } from './xwing.js'
 import { decrypt, encrypt, encryptWithNonce, NONCE_SIZE, KEY_SIZE } from './aesgcm.js'
 import type {
   DecryptedGroupName,
@@ -197,12 +197,14 @@ export async function generateSignupMaterial(
   password: string,
   onProgress: (step: ProgressStep) => void,
 ): Promise<SignupMaterial> {
-  const signingKey = ed25519.generateSigningKey()
-  const wrappingKey = generateWrappingKey()
+  // Two independent fresh seeds (#402, #406): the wrapping seed is never
+  // derived from the signing seed or anything else.
+  const signingKey = generateCompositeSigningKey()
+  const wrappingKey = generateXWingKey()
 
   const bundle = encodeKeyBundle({
     signingSeed: signingKey.seed,
-    wrappingPrivateKey: wrappingKey.privateKey,
+    wrappingSeed: wrappingKey.seed,
   })
 
   const wrapped = await wrapNewCredentials(userId, password, bundle, onProgress)
@@ -237,11 +239,9 @@ async function unwrapAndValidate(
 
   // A corrupt or truncated bundle should fail loudly now, not (for
   // completeRecovery) silently get re-wrapped wholesale, or (for
-  // completeLogin) silently sign with garbage key material.
+  // completeLogin) silently sign with garbage key material. decodeKeyBundle
+  // checks both seed lengths itself.
   const decoded = decodeKeyBundle(bundle)
-  if (decoded.wrappingPrivateKey.length !== X25519_KEY_LEN) {
-    throw new Error('crypto: decoded key bundle has an invalid wrapping key length')
-  }
 
   return { bundle, decoded }
 }
@@ -257,8 +257,38 @@ async function unwrapAndValidate(
  */
 export interface LiveKeys {
   readonly userId: string
+  /** The composite signing key: login and rotate-keys sign with it. */
+  readonly compositeKey: CompositeSigningKey
+  /** The X-Wing key; its seed also derives the preferences sealing key. */
+  readonly xwingKey: XWingKey
+  /**
+   * Interim until #407 (halves.ts, recordSigningKey): signs every other
+   * record with the composite key's Ed25519 half. Its publicKey is the full
+   * composite public key, the identity key payloads name.
+   */
   readonly signingKey: ed25519.SigningKey
+  /**
+   * Interim until #403 (halves.ts, memberUnwrapKey): unwraps group keys with
+   * the X-Wing key's X25519 half. Its publicKey is the full X-Wing public
+   * key, the identity key payloads name.
+   */
   readonly wrappingKey: WrappingKey
+}
+
+/** Expands a decoded key bundle into the keys a worker keeps live. */
+export function liveKeysFromBundle(
+  userId: string,
+  decoded: { readonly signingSeed: Uint8Array; readonly wrappingSeed: Uint8Array },
+): LiveKeys {
+  const compositeKey = compositeSigningKeyFromSeed(decoded.signingSeed)
+  const xwingKey = xwingKeyFromSeed(decoded.wrappingSeed)
+  return {
+    userId,
+    compositeKey,
+    xwingKey,
+    signingKey: recordSigningKey(compositeKey),
+    wrappingKey: memberUnwrapKey(xwingKey),
+  }
 }
 
 /**
@@ -284,18 +314,18 @@ export async function completeLogin(req: {
   const key = await deriveKey(req.password, salt, req.argon2Params, KEY_SIZE)
   const { decoded } = await unwrapAndValidate(key, req.wrappedPrivateKeys, req.userId, 'PROFILE')
 
-  const signingKey = ed25519.signingKeyFromSeed(decoded.signingSeed)
-  const signature = ed25519.sign(
-    signingKey,
+  const keys = liveKeysFromBundle(req.userId, decoded)
+  // Login is composite-signed (#406): the server refuses a signature whose
+  // ML-DSA-65 half does not verify.
+  const signature = compositeSign(
+    keys.compositeKey,
     ed25519.SigningContext.LoginChallenge,
     base64ToBytes(req.nonce),
   )
 
-  const wrappingKey = wrappingKeyFromPrivate(decoded.wrappingPrivateKey)
-
   return {
     signature: bytesToBase64(signature),
-    keys: { userId: req.userId, signingKey, wrappingKey },
+    keys,
   }
 }
 
@@ -357,7 +387,7 @@ export async function signGroupCreation(
   )
 
   const wrapAAD = memberWrapAAD(groupId, keys.userId, 0)
-  const wrapped = await wrap(keys.wrappingKey.publicKey, groupKey, wrapAAD)
+  const wrapped = await wrapToIdentity(keys.wrappingKey.publicKey, groupKey, wrapAAD)
 
   return {
     trustAnchorSignature: bytesToBase64(trustAnchorSignature),
@@ -733,7 +763,7 @@ export async function completeInvite(
   const groupKey = await unwrap(keys.wrappingKey.privateKey, ownWrappedGroupKey, ownUnwrapAAD)
 
   const wrapAAD = memberWrapAAD(groupId, invitedUserId, ownGeneration)
-  const wrapped = await wrap(invitedX25519PublicKey, groupKey, wrapAAD)
+  const wrapped = await wrapToIdentity(invitedX25519PublicKey, groupKey, wrapAAD)
 
   // The durable record that this inviter admitted this invitee (#178). The
   // invite rows are deleted at completion and a plain member has no grant, so
@@ -889,7 +919,7 @@ export async function startGroupRotation(
   const generation = ownGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, ownGeneration))
-  const removerWrapped = await wrap(
+  const removerWrapped = await wrapToIdentity(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
@@ -942,7 +972,7 @@ export async function startSelfRekey(
   const generation = handoffGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, handoffGeneration))
-  const ownWrapped = await wrap(
+  const ownWrapped = await wrapToIdentity(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
@@ -982,7 +1012,7 @@ export async function selfWrapFromHandoff(
   if (groupKey.length !== KEY_SIZE) {
     throw new Error('crypto: handed-off group key has the wrong length')
   }
-  const ownWrapped = await wrap(
+  const ownWrapped = await wrapToIdentity(
     keys.wrappingKey.publicKey,
     groupKey,
     memberWrapAAD(groupId, keys.userId, handoffGeneration),
@@ -1023,20 +1053,17 @@ export async function startApprovalRekey(
   if (memberUserId === keys.userId) {
     throw new Error('crypto: refusing to approve the caller with a re-key; use the self re-key')
   }
-  if (memberWrappingPublicKey.length !== X25519_KEY_LEN) {
-    throw new Error('crypto: member X25519 public key must be 32 bytes')
-  }
   const oldKey = await unwrapOwnGroupKey(keys, groupId, ownWrappedGroupKey, ownGeneration)
   const newKey = crypto.getRandomValues(new Uint8Array(KEY_SIZE))
   const generation = ownGeneration + 1
 
   const link = await encrypt(newKey, oldKey, genKeyAAD(groupId, ownGeneration))
-  const ownWrapped = await wrap(
+  const ownWrapped = await wrapToIdentity(
     keys.wrappingKey.publicKey,
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
   )
-  const memberWrapped = await wrap(
+  const memberWrapped = await wrapToIdentity(
     memberWrappingPublicKey,
     newKey,
     memberWrapAAD(groupId, memberUserId, generation),
@@ -1102,10 +1129,7 @@ export async function rewrapGroupKey(
     if (r.userId === keys.userId) {
       throw new Error('crypto: refusing to re-wrap the group key to the caller')
     }
-    if (r.x25519PublicKey.length !== X25519_KEY_LEN) {
-      throw new Error('crypto: recipient X25519 public key must be 32 bytes')
-    }
-    const wrapped = await wrap(
+    const wrapped = await wrapToIdentity(
       r.x25519PublicKey,
       groupKey,
       memberWrapAAD(groupId, r.userId, ownGeneration),

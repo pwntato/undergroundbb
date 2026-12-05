@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519'
+import { SigningContext, sign, type SigningKey } from './ed25519'
 import { makeKeyChange } from './own-history.testkit'
 import { signedPayload } from './payload'
 import {
@@ -11,6 +11,7 @@ import {
   postTimeSuspect,
   sortKeyDay,
 } from './post-check'
+import { testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const AUTHOR = 'b0000000-0000-4000-8000-000000000002'
@@ -18,8 +19,8 @@ const DAY = '2026-10-20'
 const SORT_KEY = `POST#${DAY}#00112233445566ff`
 const b64 = bytesToBase64
 
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
 const CIPHERTEXT = new Uint8Array(60).fill(7)
 
 function postBy(
@@ -89,7 +90,7 @@ describe('checkPostSignature', () => {
   })
 
   it('is invalid when signed by a key that is not the author’s', () => {
-    expect(check(postBy(generateSigningKey()))).toEqual({ kind: 'invalid' })
+    expect(check(postBy(testSigningKey()))).toEqual({ kind: 'invalid' })
   })
 
   it('is unchecked, never invalid, when the author’s keys were not read', () => {

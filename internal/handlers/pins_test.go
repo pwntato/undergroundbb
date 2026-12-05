@@ -108,7 +108,7 @@ func TestPutPinRoundTripsAndReplaces(t *testing.T) {
 	}
 
 	// Re-pinning replaces rather than duplicates.
-	extra, _, _ := crypto.GenerateSigningKey()
+	extra := newSigningPub()
 	req2 := signedPin(t, alice, bob.userID, bob.wrapPub, bob.signPub, extra)
 	if rec := doPutPin(t, h, cookie, bob.userID, req2); rec.Code != http.StatusNoContent {
 		t.Fatalf("re-put: %d %s", rec.Code, rec.Body.String())
@@ -150,8 +150,8 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := doPutPin(t, h, cookie, bob.userID, tampered); rec.Code != http.StatusBadRequest {
 		t.Errorf("tampered wrapping key: %d, want 400", rec.Code)
 	}
-	otherKey, otherPriv, _ := crypto.GenerateSigningKey()
-	forged := signedPin(t, registeredUser{userID: alice.userID, signPub: otherKey, signPriv: otherPriv}, bob.userID, bob.wrapPub, bob.signPub)
+	other := newTestIdentity().sign
+	forged := signedPin(t, registeredUser{userID: alice.userID, signKey: other, signPub: other.PublicKey, signPriv: other.Ed25519PrivateKey()}, bob.userID, bob.wrapPub, bob.signPub)
 	if rec := doPutPin(t, h, cookie, bob.userID, forged); rec.Code != http.StatusConflict {
 		t.Errorf("signed under a key that is not my current one: %d, want 409", rec.Code)
 	}
@@ -215,8 +215,7 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	}
 	many := make([]string, maxPinSigningKeys+1)
 	for i := range many {
-		k, _, _ := crypto.GenerateSigningKey()
-		many[i] = pinB64(k)
+		many[i] = pinB64(newSigningPub())
 	}
 	if rec := shape(func(r *pinRequest) { r.SigningPublicKeys = many }); rec.Code != http.StatusBadRequest {
 		t.Errorf("too many keys: %d, want 400", rec.Code)
@@ -277,5 +276,21 @@ func TestListPinsIsPrivatePaginatedAndValidated(t *testing.T) {
 		if rec := doListPins(t, h, aliceCookie, q); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", q, rec.Code)
 		}
+	}
+}
+
+// TestPutPinFitsTheMostSigningKeys checks maxPinBodyBytes against the largest
+// pin a client can send: maxPinSigningKeys composite signing keys (about
+// 2.6 KB each in base64) plus an X-Wing wrapping key.
+func TestPutPinFitsTheMostSigningKeys(t *testing.T) {
+	h := New(config.FromEnv(), testDB(t))
+	alice, cookie := loggedInUser(t, h)
+	bob := registerTestUser(t, h)
+	keys := [][]byte{bob.signPub}
+	for len(keys) < maxPinSigningKeys {
+		keys = append(keys, newSigningPub())
+	}
+	if rec := doPutPin(t, h, cookie, bob.userID, signedPin(t, alice, bob.userID, bob.wrapPub, keys...)); rec.Code != http.StatusNoContent {
+		t.Fatalf("put with %d keys: %d %s", len(keys), rec.Code, rec.Body.String())
 	}
 }

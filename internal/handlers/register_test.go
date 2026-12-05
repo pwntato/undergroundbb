@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/pwntato/undergroundbb/internal/config"
+	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/db"
 	"github.com/pwntato/undergroundbb/internal/idgen"
 	"github.com/pwntato/undergroundbb/internal/models"
@@ -97,8 +98,8 @@ func validRegisterRequest(username string) registerRequest {
 	return registerRequest{
 		Username:          username,
 		UserID:            id,
-		SigningPublicKey:  b64(32),
-		WrappingPublicKey: b64(32),
+		SigningPublicKey:  base64.StdEncoding.EncodeToString(newSigningPub()),
+		WrappingPublicKey: base64.StdEncoding.EncodeToString(newWrappingPub()),
 
 		Salt:               b64(16),
 		Argon2Params:       params,
@@ -398,6 +399,25 @@ func TestRegisterValidation(t *testing.T) {
 		{"missing signing key", func(r *registerRequest) { r.SigningPublicKey = "" }},
 		{"wrong length signing key", func(r *registerRequest) { r.SigningPublicKey = b64(16) }},
 		{"not base64 signing key", func(r *registerRequest) { r.SigningPublicKey = "not-valid-base64!!" }},
+		// #402/#406: identity keys are composite and X-Wing keys that parse, so a
+		// stored key never lets a forged signature through or fails every wrap.
+		{"bare Ed25519 signing key", func(r *registerRequest) {
+			r.SigningPublicKey = base64.StdEncoding.EncodeToString(newSigningPub()[:32])
+		}},
+		{"signing key with a small-order Ed25519 half", func(r *registerRequest) {
+			r.SigningPublicKey = base64.StdEncoding.EncodeToString(smallOrderEd25519Half(newSigningPub()))
+		}},
+		{"bare X25519 wrapping key", func(r *registerRequest) {
+			r.WrappingPublicKey = base64.StdEncoding.EncodeToString(newWrappingPub()[crypto.XWingPublicKeySize-32:])
+		}},
+		{"wrapping key with a low-order X25519 half", func(r *registerRequest) {
+			r.WrappingPublicKey = base64.StdEncoding.EncodeToString(lowOrderX25519Half(newWrappingPub()))
+		}},
+		{"wrapping key with an ML-KEM half that fails the modulus check", func(r *registerRequest) {
+			k := newWrappingPub()
+			k[0], k[1] = 0xff, 0x0f // a coefficient above q = 3329
+			r.WrappingPublicKey = base64.StdEncoding.EncodeToString(k)
+		}},
 		{"missing wrapping key", func(r *registerRequest) { r.WrappingPublicKey = "" }},
 		{"missing salt", func(r *registerRequest) { r.Salt = "" }},
 		{"zero argon2 memory", func(r *registerRequest) { r.Argon2Params.MemoryKiB = 0 }},

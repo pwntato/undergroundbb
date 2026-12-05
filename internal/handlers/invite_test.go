@@ -378,7 +378,7 @@ func TestCompleteInviteStoresAdmission(t *testing.T) {
 	x, _ := base64.StdEncoding.DecodeString(got.InviteeX25519PublicKey)
 	sig, _ := base64.StdEncoding.DecodeString(got.Signature)
 	payload := crypto.AdmissionPayload(groupID, got.InviterUserID, got.InviteeUserID, ed, x, got.InviteID, got.InviterGrantRef, got.Day, got.Generation)
-	if !crypto.Verify(creator.signPub, crypto.ContextAdmission, payload, sig) {
+	if !crypto.VerifyRecord(creator.signPub, crypto.ContextAdmission, payload, sig) {
 		t.Error("stored admission does not verify under the inviter's key")
 	}
 

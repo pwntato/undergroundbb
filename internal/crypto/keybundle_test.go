@@ -2,23 +2,22 @@ package crypto
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"testing"
 )
 
 func fixedTestKeyBundle(t *testing.T) KeyBundle {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(nil)
+	sign, err := GenerateCompositeSigningKey()
 	if err != nil {
-		t.Fatalf("GenerateKey: %v", err)
+		t.Fatalf("GenerateCompositeSigningKey: %v", err)
 	}
-	wrapPriv, err := GenerateWrappingKey()
+	wrap, err := GenerateXWingKey()
 	if err != nil {
-		t.Fatalf("GenerateWrappingKey: %v", err)
+		t.Fatalf("GenerateXWingKey: %v", err)
 	}
 	return KeyBundle{
-		SigningSeed:        priv.Seed(),
-		WrappingPrivateKey: wrapPriv.Bytes(),
+		SigningSeed:  sign.Seed,
+		WrappingSeed: wrap.Seed,
 	}
 }
 
@@ -45,26 +44,32 @@ func TestKeyBundleRoundTrip(t *testing.T) {
 	if !bytes.Equal(got.SigningSeed, want.SigningSeed) {
 		t.Errorf("SigningSeed = %x, want %x", got.SigningSeed, want.SigningSeed)
 	}
-	if !bytes.Equal(got.WrappingPrivateKey, want.WrappingPrivateKey) {
-		t.Errorf("WrappingPrivateKey = %x, want %x", got.WrappingPrivateKey, want.WrappingPrivateKey)
+	if !bytes.Equal(got.WrappingSeed, want.WrappingSeed) {
+		t.Errorf("WrappingSeed = %x, want %x", got.WrappingSeed, want.WrappingSeed)
 	}
 }
 
 func TestKeyBundleEncodingStartsWithVersion(t *testing.T) {
 	b := fixedTestKeyBundle(t)
 	encoded := mustEncode(t, b)
-	if len(encoded) == 0 || encoded[0] != KeyBundleVersion1 {
-		t.Fatalf("encoded[0] = %v, want KeyBundleVersion1 (%d)", encoded[:min(1, len(encoded))], KeyBundleVersion1)
+	if len(encoded) == 0 || encoded[0] != KeyBundleVersion2 {
+		t.Fatalf("encoded[0] = %v, want KeyBundleVersion2 (%d)", encoded[:min(1, len(encoded))], KeyBundleVersion2)
 	}
 }
 
 func TestKeyBundleReconstructsUsableKeys(t *testing.T) {
 	b := fixedTestKeyBundle(t)
 
-	signKey := b.SigningKey()
+	signKey, err := b.SigningKey()
+	if err != nil {
+		t.Fatalf("SigningKey: %v", err)
+	}
 	msg := []byte("test message")
-	sig := ed25519.Sign(signKey, msg)
-	if !ed25519.Verify(signKey.Public().(ed25519.PublicKey), msg, sig) {
+	sig, err := CompositeSign(signKey, ContextPost, msg)
+	if err != nil {
+		t.Fatalf("CompositeSign: %v", err)
+	}
+	if !CompositeVerify(signKey.PublicKey, ContextPost, msg, sig) {
 		t.Fatal("signature from reconstructed signing key failed to verify")
 	}
 
@@ -72,15 +77,32 @@ func TestKeyBundleReconstructsUsableKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WrappingKey: %v", err)
 	}
-	if !bytes.Equal(wrapKey.Bytes(), b.WrappingPrivateKey) {
-		t.Errorf("WrappingKey().Bytes() = %x, want %x", wrapKey.Bytes(), b.WrappingPrivateKey)
+	w, err := HybridWrap(wrapKey.PublicKey, []byte("group key"), []byte("aad"))
+	if err != nil {
+		t.Fatalf("HybridWrap: %v", err)
+	}
+	got, err := HybridUnwrap(wrapKey, w, []byte("aad"))
+	if err != nil || string(got) != "group key" {
+		t.Fatalf("HybridUnwrap = %q, %v; want the wrapped plaintext", got, err)
+	}
+}
+
+// TestDecodeKeyBundleRefusesVersion1 pins that the pre-post-quantum format
+// (an Ed25519 seed and an X25519 scalar under version byte 1) is gone, not
+// silently read as two seeds: prod is wiped before this ships (#408), so a
+// version 1 blob can only be a mistake.
+func TestDecodeKeyBundleRefusesVersion1(t *testing.T) {
+	encoded := mustEncode(t, fixedTestKeyBundle(t))
+	encoded[0] = 1
+	if _, err := DecodeKeyBundle(encoded); err != ErrUnsupportedKeyBundleVersion {
+		t.Fatalf("err = %v, want ErrUnsupportedKeyBundleVersion", err)
 	}
 }
 
 func TestDecodeKeyBundleUnsupportedVersion(t *testing.T) {
 	b := fixedTestKeyBundle(t)
 	encoded := mustEncode(t, b)
-	encoded[0] = KeyBundleVersion1 + 1 // a version this build does not know
+	encoded[0] = KeyBundleVersion2 + 1 // a version this build does not know
 
 	_, err := DecodeKeyBundle(encoded)
 	if err != ErrUnsupportedKeyBundleVersion {
@@ -121,15 +143,10 @@ func TestDecodeKeyBundleMalformed(t *testing.T) {
 	}
 }
 
-// TestEncodeKeyBundleRejectsWrongSizeFields covers the guard added after
-// review found EncodeKeyBundle would happily accept a SigningSeed of the
-// wrong size -- e.g. Go's own 64-byte ed25519.PrivateKey encoding
-// (seed||pubkey), which ed25519.ts's SigningKey doc comment specifically
-// names as what "cross[es] the wire" elsewhere in this codebase, making it
-// a plausible mistake for whatever signup code eventually calls this.
-// Before this guard, that value would wrap and register successfully and
-// then fail every subsequent login, undetectably, since the server never
-// sees this plaintext to catch the mismatch.
+// TestEncodeKeyBundleRejectsWrongSizeFields covers the guard on both seed
+// lengths: a wrong-size seed would wrap and register successfully and then
+// fail every later login, undetectably, since the server never sees this
+// plaintext to catch the mismatch.
 func TestEncodeKeyBundleRejectsWrongSizeFields(t *testing.T) {
 	valid := fixedTestKeyBundle(t)
 
@@ -138,20 +155,20 @@ func TestEncodeKeyBundleRejectsWrongSizeFields(t *testing.T) {
 		b    KeyBundle
 	}{
 		{
-			"64-byte Go-style signing key instead of the 32-byte seed",
-			KeyBundle{SigningSeed: append(append([]byte(nil), valid.SigningSeed...), valid.SigningSeed...), WrappingPrivateKey: valid.WrappingPrivateKey},
+			"64-byte signing seed",
+			KeyBundle{SigningSeed: append(append([]byte(nil), valid.SigningSeed...), valid.SigningSeed...), WrappingSeed: valid.WrappingSeed},
 		},
 		{
 			"empty signing seed",
-			KeyBundle{SigningSeed: nil, WrappingPrivateKey: valid.WrappingPrivateKey},
+			KeyBundle{SigningSeed: nil, WrappingSeed: valid.WrappingSeed},
 		},
 		{
-			"short wrapping key",
-			KeyBundle{SigningSeed: valid.SigningSeed, WrappingPrivateKey: valid.WrappingPrivateKey[:16]},
+			"short wrapping seed",
+			KeyBundle{SigningSeed: valid.SigningSeed, WrappingSeed: valid.WrappingSeed[:16]},
 		},
 		{
-			"empty wrapping key",
-			KeyBundle{SigningSeed: valid.SigningSeed, WrappingPrivateKey: nil},
+			"empty wrapping seed",
+			KeyBundle{SigningSeed: valid.SigningSeed, WrappingSeed: nil},
 		},
 	}
 	for _, tc := range cases {
@@ -188,33 +205,29 @@ func TestDecodeKeyBundleReturnsIndependentCopies(t *testing.T) {
 	if !bytes.Equal(decoded.SigningSeed, want.SigningSeed) {
 		t.Fatalf("decoded.SigningSeed changed after zeroing the input buffer: got %x, want %x", decoded.SigningSeed, want.SigningSeed)
 	}
-	if !bytes.Equal(decoded.WrappingPrivateKey, want.WrappingPrivateKey) {
-		t.Fatalf("decoded.WrappingPrivateKey changed after zeroing the input buffer: got %x, want %x", decoded.WrappingPrivateKey, want.WrappingPrivateKey)
+	if !bytes.Equal(decoded.WrappingSeed, want.WrappingSeed) {
+		t.Fatalf("decoded.WrappingSeed changed after zeroing the input buffer: got %x, want %x", decoded.WrappingSeed, want.WrappingSeed)
 	}
 }
 
 // TestKeyBundleSwapIsUndetectableByLength documents a limitation rather than
-// guarding against one: an Ed25519 seed and an X25519 scalar are both 32
-// bytes, so encoding the two KeyBundle fields swapped decodes successfully
-// -- DecodeKeyBundle's length checks cannot tell seed and scalar apart. The
-// real guard belongs at the login/unwrap call site (#33): re-derive both
-// public keys from the decoded scalars and compare them against the
-// account's stored SigningPublicKey/WrappingPublicKey.
+// guarding against one: both seeds are 32 bytes, so encoding the two fields
+// swapped decodes successfully -- DecodeKeyBundle's length checks cannot tell
+// them apart. The real guard is at the unwrap call site: re-derive both
+// public keys from the decoded seeds and compare them against the account's
+// stored SigningPublicKey/WrappingPublicKey.
 func TestKeyBundleSwapIsUndetectableByLength(t *testing.T) {
 	b := fixedTestKeyBundle(t)
 	swapped := KeyBundle{
-		SigningSeed:        b.WrappingPrivateKey,
-		WrappingPrivateKey: b.SigningSeed,
+		SigningSeed:  b.WrappingSeed,
+		WrappingSeed: b.SigningSeed,
 	}
 	encoded := mustEncode(t, swapped)
 	decoded, err := DecodeKeyBundle(encoded)
-	// Both fields are 32 bytes, so this decodes without error -- the point
-	// of this test is documenting that DecodeKeyBundle cannot detect a swap
-	// by length alone, and callers must not rely on it to.
 	if err != nil {
 		t.Fatalf("DecodeKeyBundle: %v", err)
 	}
-	if !bytes.Equal(decoded.SigningSeed, b.WrappingPrivateKey) {
+	if !bytes.Equal(decoded.SigningSeed, b.WrappingSeed) {
 		t.Fatal("expected the swap to round-trip byte-for-byte, proving no size-based detection occurs")
 	}
 }

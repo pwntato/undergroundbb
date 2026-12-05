@@ -1,7 +1,6 @@
 package crypto
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
 	"math/big"
@@ -10,8 +9,10 @@ import (
 
 // fingerprintDomain is the domain-separation prefix folded into every
 // fingerprint, so a fingerprint can never collide with a hash computed for
-// any other purpose over the same two public keys.
-const fingerprintDomain = "underground-bb:fingerprint:v1"
+// any other purpose over the same two public keys. v2 covers the composite
+// signing key and the X-Wing wrapping key (#406, #402); v1 covered the bare
+// Ed25519 and X25519 keys.
+const fingerprintDomain = "underground-bb:fingerprint:v2"
 
 // fingerprintDigits is the displayed length of a fingerprint: 60 decimal
 // digits in twelve groups of five, per docs/DESIGN.md.
@@ -19,15 +20,18 @@ const fingerprintDigits = 60
 
 // Fingerprint computes a user's fingerprint per docs/DESIGN.md: SHA-256 over
 // a domain-separation prefix followed by both of the user's current public
-// keys in a fixed order (Ed25519 signing key, then X25519 wrapping key),
-// displayed as 60 decimal digits in twelve groups of five.
+// keys in a fixed order (composite Ed25519 + ML-DSA-65 signing key, then
+// X-Wing wrapping key), displayed as 60 decimal digits in twelve groups of
+// five.
 //
-// Both keys are covered because the X25519 key is what substitution attacks
-// actually target (group keys wrap to it); covering only the signing key
-// would let an operator swap the wrapping key while a fingerprint comparison
-// still passed. Only current keys are covered — a superseded Ed25519 key
-// from a prior rotation is never included, so rotating does not change a
-// fingerprint a counterparty already verified.
+// Both keys are covered, each in full (both halves), because the wrapping
+// key is what substitution attacks actually target (group keys wrap to it);
+// covering only the signing key would let an operator swap the wrapping key
+// while a fingerprint comparison still passed, and covering only one half of
+// either key would let an operator swap the other half. Only current keys are
+// covered -- a superseded signing key from a prior rotation is never
+// included, so rotating does not change a fingerprint a counterparty already
+// verified.
 //
 // Decimal digits rather than hex are what make reading the whole value aloud
 // realistic, which is the only fingerprint comparison worth anything. A
@@ -35,15 +39,15 @@ const fingerprintDigits = 60
 // only the LOW-ORDER 60 digits of that decimal expansion (zero-padded on the
 // left to a full 78 digits first, so the cut point is always the same
 // position regardless of the digest's magnitude) is an arbitrary but fixed
-// and collision-resistant-enough truncation — the two keys already
-// determine a random 256-bit value, and 60 decimal digits (~199 bits) is far
-// beyond what grinding a preimage match at both ends of a comparison could
-// feasibly attack.
-func Fingerprint(signingPub ed25519.PublicKey, wrappingPub []byte) (string, error) {
-	if len(signingPub) != ed25519.PublicKeySize {
+// and collision-resistant-enough truncation -- 60 decimal digits (~199 bits)
+// is far beyond what grinding a preimage match at both ends of a comparison
+// could feasibly attack, quantum computers included (Grover halves it to
+// ~99 bits).
+func Fingerprint(signingPub, wrappingPub []byte) (string, error) {
+	if len(signingPub) != CompositePublicKeySize {
 		return "", ErrInvalidPublicKey
 	}
-	if len(wrappingPub) != 32 {
+	if len(wrappingPub) != XWingPublicKeySize {
 		return "", ErrInvalidPublicKey
 	}
 

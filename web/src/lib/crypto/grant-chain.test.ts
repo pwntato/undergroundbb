@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519.js'
+import { SigningContext, sign, type SigningKey } from './ed25519.js'
 import {
   CLAIM_DAY_SKEW_TOLERANCE_MS,
   checkMemberRole,
@@ -22,6 +22,7 @@ import {
   successorDesignationPayload,
   trustAnchorPayload,
 } from './group.js'
+import { testSigningKey } from './identity.testkit.js'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const CREATOR = 'c0000000-0000-4000-8000-000000000001'
@@ -79,8 +80,8 @@ interface World {
 
 /** creator (root, day 03-01) -> Alice admin (03-03). Alice's key is unrotated. */
 function world(): World {
-  const creatorKey = generateSigningKey()
-  const aliceKey = generateSigningKey()
+  const creatorKey = testSigningKey()
+  const aliceKey = testSigningKey()
   const rootKey = sk(CREATOR, '2026-03-01')
   const anchor: GrantAnchor = {
     creatorUserId: CREATOR,
@@ -135,7 +136,7 @@ describe('verifyGrantChain: valid chains', () => {
 
   it('accepts a grant signed with a since-superseded key the grantor held that day', () => {
     const w = world()
-    const newKey = generateSigningKey()
+    const newKey = testSigningKey()
     const bob = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, bob),
@@ -161,7 +162,7 @@ describe('verifyGrantChain: valid chains', () => {
 
   it('verifies the creator after they rotate keys, because the anchor key is one they held on the root day', () => {
     const w = world()
-    const rotated = generateSigningKey()
+    const rotated = testSigningKey()
     const input: GrantChainInput = {
       ...w.input,
       keyHistories: new Map([
@@ -188,7 +189,7 @@ describe('verifyGrantChain: valid chains', () => {
 describe('verifyGrantChain: wholesale anchor swap', () => {
   /** The server invents a keypair and a whole chain rooted at a confederate. */
   function swapped(w: World) {
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const rootSk = sk(EVE, '2026-03-01')
     const anchor: GrantAnchor = {
       creatorUserId: EVE,
@@ -225,7 +226,7 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
 
   it('rejects an invented key for the real creator uuid, which the creator never held', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const anchor: GrantAnchor = {
       creatorUserId: CREATOR,
       creatorSigningPublicKey: b64(evil.publicKey),
@@ -246,7 +247,7 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
 
   it('rejects an anchor key the creator only held after the root day', () => {
     const w = world()
-    const later = generateSigningKey()
+    const later = testSigningKey()
     const anchor: GrantAnchor = {
       ...w.anchor,
       creatorSigningPublicKey: b64(later.publicKey),
@@ -383,7 +384,7 @@ describe('verifyGrantChain: forgery', () => {
 
   it('ignores the row-supplied grantorSigningPublicKey (server-chosen key)', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     // Eve's key signs a grant "from Alice", and the server writes Eve's key
     // into the hint field. Verifying against the hint would accept it.
     const bob = grant(evil, BOB, 'admin', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
@@ -447,7 +448,7 @@ describe('verifyGrantChain: forgery', () => {
 
 describe('verifyGrantChain: key-history day resolution', () => {
   function rotatedInput(w: World, oldUntil: string) {
-    const newKey = generateSigningKey()
+    const newKey = testSigningKey()
     const histories = new Map([
       [CREATOR, history(w.creatorKey)],
       [
@@ -503,7 +504,7 @@ describe('verifyGrantChain: key-history day resolution', () => {
 
   it('drops a superseded key with no until rather than treating it as unbounded', () => {
     const w = world()
-    const newKey = generateSigningKey()
+    const newKey = testSigningKey()
     const bob = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-06', w.aliceAdmin.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, bob),
@@ -553,7 +554,7 @@ describe('verifyGrantChain: broken, cyclic and unrooted chains', () => {
     // Alice and Bob each "authorize" the other; neither reaches the root.
     const w = world()
     const aKey = w.aliceKey
-    const bKey = generateSigningKey()
+    const bKey = testSigningKey()
     const aSk = sk(ALICE, '2026-03-02')
     const bSk = sk(BOB, '2026-03-02')
     const a = grant(aKey, ALICE, 'admin', BOB, '2026-03-02', bSk, aSk)
@@ -578,7 +579,7 @@ describe('verifyGrantChain: broken, cyclic and unrooted chains', () => {
 
   it('rejects a root grant whose signature was not made by the anchor key', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const forgedRoot = grant(evil, CREATOR, 'admin', CREATOR, '2026-03-01', '', w.root.sortKey)
     // The row's hint claims the creator's key; only the signature is wrong.
     const claimed = { ...forgedRoot, grantorSigningPublicKey: b64(w.creatorKey.publicKey) }
@@ -592,7 +593,7 @@ describe('verifyGrantChain: broken, cyclic and unrooted chains', () => {
     // Every signature is real, but the chain roots at a keypair the server
     // invented, not at the stored anchor.
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const evilRootSk = sk(EVE, '2026-03-01')
     const evilRoot = grant(evil, EVE, 'admin', EVE, '2026-03-01', '', evilRootSk)
     const victim = grant(evil, BOB, 'admin', EVE, '2026-03-05', evilRootSk)
@@ -611,7 +612,7 @@ describe('verifyGrantChain: broken, cyclic and unrooted chains', () => {
 
   it('rejects everything when the anchor signature does not verify', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const input: GrantChainInput = {
       ...w.input,
       anchor: { ...w.anchor, creatorSigningPublicKey: b64(evil.publicKey) },
@@ -700,7 +701,7 @@ describe('verifyGrantChain: authority and revocation', () => {
   it('rejects a grant signed by an ambassador (only admins change roles)', () => {
     const w = world()
     const ambassador = grant(w.creatorKey, BOB, 'ambassador', CREATOR, '2026-03-02', w.root.sortKey)
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const eve = grant(bobKey, EVE, 'member', BOB, '2026-03-06', ambassador.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, ambassador, eve),
@@ -784,7 +785,7 @@ describe('verifyGrantChain: authority and revocation', () => {
 
   it("rejects when the grantor's own grant does not verify", () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     // Alice's admin grant is forged (signed by Eve, not the creator).
     const forged = grant(evil, ALICE, 'admin', CREATOR, '2026-03-03', w.root.sortKey)
     const bob = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-05', forged.sortKey)
@@ -815,7 +816,7 @@ describe('checkMemberRole', () => {
 
   it('flags a roster role backed only by an invalid grant', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const forged = grant(evil, BOB, 'admin', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
     const r = verifyGrantChain(withGrants(w, forged))
     expect(checkMemberRole(r, BOB, 'admin').status).toBe('unverified')
@@ -860,7 +861,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
   it('verifies an ambassador demoting themselves', () => {
     const w = world()
     const amb = grant(w.aliceKey, BOB, 'ambassador', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const d = grant(bobKey, BOB, 'member', BOB, '2026-03-07', amb.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, amb, d),
@@ -874,7 +875,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
     // Pins the exemption in the same-day rule: without it this is the
     // ordinary promote-then-leave flow being flagged.
     const w = world()
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const bob = grant(w.aliceKey, BOB, 'admin', ALICE, '2026-03-06', w.aliceAdmin.sortKey)
     const d = demote(w, '2026-03-06')
     const input: GrantChainInput = {
@@ -898,7 +899,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
 
   it('does not let an INVALID same-day self-demotion excuse the same-day rule', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const forged = demote(w, '2026-03-06', evil)
     const bob = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-06', w.aliceAdmin.sortKey)
     const r = verifyGrantChain(withGrants(w, forged, bob))
@@ -914,7 +915,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
 
   it("rejects a demotion not signed by the leaver's key", () => {
     const w = world()
-    const d = demote(w, '2026-03-06', generateSigningKey())
+    const d = demote(w, '2026-03-06', testSigningKey())
     expect(verdictOf(withGrants(w, d), d).reason).toBe(
       'signature does not verify under any key the signer held on that day',
     )
@@ -931,7 +932,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
     )
 
     // Bob is a plain member (granted member), then "demotes" himself.
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const bobMember = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
     const bobD = grant(bobKey, BOB, 'member', BOB, '2026-03-07', bobMember.sortKey)
     const input: GrantChainInput = {
@@ -943,9 +944,9 @@ describe('verifyGrantChain: self-demotion on leave', () => {
 
   it('rejects a demotion backed by a grant that does not itself verify', () => {
     const w = world()
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const forgedAdmin = grant(evil, BOB, 'admin', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const bobD = grant(bobKey, BOB, 'member', BOB, '2026-03-07', forgedAdmin.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, forgedAdmin, bobD),
@@ -957,7 +958,7 @@ describe('verifyGrantChain: self-demotion on leave', () => {
   it('fails safe when the leaver was promoted and left the same day', () => {
     const w = world()
     const promoted = grant(w.creatorKey, BOB, 'admin', CREATOR, '2026-03-06', w.root.sortKey)
-    const bobKey = generateSigningKey()
+    const bobKey = testSigningKey()
     const d = grant(bobKey, BOB, 'member', BOB, '2026-03-06', promoted.sortKey)
     const input: GrantChainInput = {
       ...withGrants(w, promoted, d),
@@ -978,7 +979,7 @@ describe('verifyGrantChain: removal of an admin (#58)', () => {
     grant(w.aliceKey, BOB, 'admin', ALICE, day, w.aliceAdmin.sortKey)
   const withBob = (w: World, ...extra: GrantRecord[]): GrantChainInput => ({
     ...withGrants(w, ...extra),
-    keyHistories: new Map([...w.input.keyHistories, [BOB, history(generateSigningKey())]]),
+    keyHistories: new Map([...w.input.keyHistories, [BOB, history(testSigningKey())]]),
   })
 
   it('verifies the remover-signed demotion and backs the removed admin as member', () => {
@@ -1036,8 +1037,8 @@ describe('verifyGrantChain: removal of an admin (#58)', () => {
   describe('remover promoted the same day (refused by the server, pinned here)', () => {
     const setup = (promoter: 'alice' | 'creator') => {
       const w = world()
-      const bobKey = generateSigningKey()
-      const eveKey = generateSigningKey()
+      const bobKey = testSigningKey()
+      const eveKey = testSigningKey()
       const bobAdmin =
         promoter === 'alice'
           ? grant(w.aliceKey, BOB, 'admin', ALICE, '2026-03-06', w.aliceAdmin.sortKey)
@@ -1077,8 +1078,8 @@ describe('verifyGrantChain: removal of an admin (#58)', () => {
   // it too (the demotion's day must be strictly after the remover's grant).
   it('flags everything when the remover grant is dated after the demotion (refused by the server)', () => {
     const w = world()
-    const bobKey = generateSigningKey()
-    const eveKey = generateSigningKey()
+    const bobKey = testSigningKey()
+    const eveKey = testSigningKey()
     const bobAdmin = grant(w.aliceKey, BOB, 'admin', ALICE, '2026-03-07', w.aliceAdmin.sortKey)
     const removal = grant(bobKey, ALICE, 'member', BOB, '2026-03-06', bobAdmin.sortKey)
     const eve = grant(bobKey, EVE, 'admin', BOB, '2026-03-09', bobAdmin.sortKey)
@@ -1177,7 +1178,7 @@ interface ClaimWorld extends World {
 
 function claimWorld(): ClaimWorld {
   const w = world()
-  const bobKey = generateSigningKey()
+  const bobKey = testSigningKey()
   const desig = designation(w.creatorKey, CREATOR, BOB, 30, '2026-04-01', w.root.sortKey)
   const bobClaim = claim(bobKey, BOB, desig, '2026-05-01')
   const input: GrantChainInput = {
@@ -1251,7 +1252,7 @@ describe('verifyGrantChain: successor claims', () => {
   it('rejects a claim signed by anyone but the successor', () => {
     const w = claimWorld()
     const byAdmin = claim(w.creatorKey, BOB, w.desig, '2026-05-01')
-    const byEve = claim(generateSigningKey(), BOB, w.desig, '2026-05-01')
+    const byEve = claim(testSigningKey(), BOB, w.desig, '2026-05-01')
     for (const bad of [byAdmin, byEve]) {
       expect(verdictOf(cw(w, { grants: [w.root, w.aliceAdmin, bad] }), bad).valid).toBe(false)
     }
@@ -1276,7 +1277,7 @@ describe('verifyGrantChain: successor claims', () => {
 
   it('accepts a claim signed with a superseded key the successor held that day', () => {
     const w = claimWorld()
-    const newKey = generateSigningKey()
+    const newKey = testSigningKey()
     const histories = new Map(w.input.keyHistories)
     histories.set(BOB, {
       signingPublicKey: b64(newKey.publicKey),
@@ -1321,7 +1322,7 @@ describe('verifyGrantChain: successor claims', () => {
   describe('the designation itself must verify', () => {
     it('rejects one signed by the wrong key', () => {
       const w = claimWorld()
-      const d = designation(generateSigningKey(), CREATOR, BOB, 30, '2026-04-01', w.root.sortKey)
+      const d = designation(testSigningKey(), CREATOR, BOB, 30, '2026-04-01', w.root.sortKey)
       const c = claim(w.bobKey, BOB, d, '2026-05-01')
       expect(
         verdictOf(cw(w, { designations: [d], grants: [w.root, w.aliceAdmin, c] }), c).valid,
@@ -1331,7 +1332,7 @@ describe('verifyGrantChain: successor claims', () => {
     it('rejects one whose admin was not an admin that day', () => {
       const w = claimWorld()
       // Bob has no grant at all as of 04-01 apart from nothing; Eve was never admin.
-      const eveKey = generateSigningKey()
+      const eveKey = testSigningKey()
       const d = designation(eveKey, EVE, BOB, 30, '2026-04-01', w.root.sortKey)
       const c = { ...claim(w.bobKey, BOB, d, '2026-05-01') }
       const input = cw(w, {
@@ -1502,7 +1503,7 @@ describe('verifyGrantChain: successor claims', () => {
 
     it('rejects a second claim by someone else on the same designation', () => {
       const w = claimWorld()
-      const eveKey = generateSigningKey()
+      const eveKey = testSigningKey()
       const evil = claim(eveKey, EVE, w.desig, '2026-05-01')
       const input = cw(w, {
         grants: [...w.input.grants, evil],

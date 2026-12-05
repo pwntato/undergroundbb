@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519'
+import { SigningContext, sign, type SigningKey } from './ed25519'
 import { makeKeyChange } from './own-history.testkit'
 import { atOnSignedDay, checkCommentSignature, commentTimeSuspect } from './comment-check'
 import { signedPayload } from './payload'
+import { testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const AUTHOR = 'b0000000-0000-4000-8000-000000000002'
@@ -12,8 +13,8 @@ const PATH = '0001.0002'
 const b64 = bytesToBase64
 const CIPHERTEXT = new Uint8Array(60).fill(7)
 
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
 
 function signed(
   key: SigningKey,
@@ -70,7 +71,7 @@ describe('checkCommentSignature', () => {
   })
 
   it('rejects a signature by someone else', () => {
-    expect(check(signed(generateSigningKey()))).toEqual({ kind: 'invalid' })
+    expect(check(signed(testSigningKey()))).toEqual({ kind: 'invalid' })
   })
 
   it('uses the signed day to pick the key interval across a rotation', () => {

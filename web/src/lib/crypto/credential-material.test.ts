@@ -83,7 +83,10 @@ import { normalizeRecoveryCode } from './recovery-code.js'
 import { evaluatePin } from './pin.js'
 import { signedPayload } from './payload.js'
 import { decodePost, encodePost } from './post.js'
-import { unwrap, wrap } from './x25519.js'
+import { verifyRecord, wrapToIdentity } from './halves.js'
+import { InvalidPublicKeyError, unwrap } from './x25519.js'
+import { generateXWingKey, XWING_PUBLIC_KEY_SIZE } from './xwing.js'
+import { testLiveKeys, testSigningKey } from './identity.testkit.js'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -133,9 +136,7 @@ describe('recovery round trip', () => {
     // Same keypair as the original signup -- recovery re-wraps, it does not
     // rotate (#62 is the separate feature that would).
     expect(Array.from(newKeys.signingSeed)).toEqual(Array.from(originalKeys.signingSeed))
-    expect(Array.from(newKeys.wrappingPrivateKey)).toEqual(
-      Array.from(originalKeys.wrappingPrivateKey),
-    )
+    expect(Array.from(newKeys.wrappingSeed)).toEqual(Array.from(originalKeys.wrappingSeed))
 
     // The old password's wrap is untouched by this assertion, but the old
     // RECOVERY wrap is dead: the OLD code must not redeem the NEW recovery
@@ -248,9 +249,7 @@ describe('change-password round trip', () => {
     // does not rotate (#62 is the separate feature that would), same as
     // completeRecovery.
     expect(Array.from(newKeys.signingSeed)).toEqual(Array.from(originalKeys.signingSeed))
-    expect(Array.from(newKeys.wrappingPrivateKey)).toEqual(
-      Array.from(originalKeys.wrappingPrivateKey),
-    )
+    expect(Array.from(newKeys.wrappingSeed)).toEqual(Array.from(originalKeys.wrappingSeed))
 
     // A fresh recovery code was issued, distinct from signup's -- same
     // docs/DESIGN.md requirement completeRecovery's own round trip pins.
@@ -350,7 +349,7 @@ describe('group creation signing', () => {
 
     const anchorPayload = trustAnchorPayload(USER_ID, keys.signingKey.publicKey, groupId)
     expect(
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ed25519.SigningContext.TrustAnchor,
         anchorPayload,
@@ -361,7 +360,7 @@ describe('group creation signing', () => {
     expect(result.rootGrantSortKey).toContain(`GRANT#${USER_ID}#`)
     const grantPayload = roleGrantPayload(groupId, USER_ID, 'admin', result.rootGrantSortKey, '')
     expect(
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ed25519.SigningContext.RoleGrant,
         grantPayload,
@@ -749,7 +748,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(54)
       const key1 = new Uint8Array(32).fill(55)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -877,7 +876,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(43)
       const key1 = new Uint8Array(32).fill(44)
       const { keys, wrappedGroupKey: wrapped0 } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -966,7 +965,7 @@ describe('decryptGroupNames', () => {
       sealed: Awaited<ReturnType<typeof sealPost>>,
       over: { sortKey?: string; generation?: number; day?: string; ciphertext?: Uint8Array } = {},
     ): boolean {
-      return ed25519.verify(
+      return verifyRecord(
         keys.signingKey.publicKey,
         ed25519.SigningContext.Post,
         signedPayload(
@@ -1035,7 +1034,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(23)
       const key1 = new Uint8Array(32).fill(24)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -1281,7 +1280,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(63)
       const key1 = new Uint8Array(32).fill(64)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -1392,7 +1391,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(72)
       const key1 = new Uint8Array(32).fill(73)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -1586,7 +1585,7 @@ describe('decryptGroupNames', () => {
       const key0 = new Uint8Array(32).fill(75)
       const key1 = new Uint8Array(32).fill(76)
       const { keys } = await setUpMemberWithGroup(groupId, key0)
-      const wrapped1 = await wrap(
+      const wrapped1 = await wrapToIdentity(
         keys.wrappingKey.publicKey,
         key1,
         memberWrapAAD(groupId, keys.userId, 1),
@@ -1748,9 +1747,9 @@ describe('invite handshake round trip', () => {
     const keys = await realUserKeys(INVITER_ID, 'inviter-password')
     const expected = fingerprint(keys.signingKey.publicKey, keys.wrappingKey.publicKey)
     expect(ownFingerprint(keys)).toBe(expected)
-    expect(ownFingerprint(keys)).not.toBe(
-      fingerprint(keys.wrappingKey.publicKey, keys.signingKey.publicKey),
-    )
+    // The two keys differ in size now (#402/#406), so the swapped order is
+    // refused outright rather than hashing to a different value.
+    expect(() => fingerprint(keys.wrappingKey.publicKey, keys.signingKey.publicKey)).toThrow()
     const created = await signInviteCreation(keys, 'invite-fp', 'group-fp', '2026-10-03T00:00:00Z')
     expect(created.inviterFingerprint).toBe(expected)
   })
@@ -1770,7 +1769,7 @@ describe('invite handshake round trip', () => {
       expiresAt,
     )
     expect(
-      ed25519.verify(
+      verifyRecord(
         inviter.signingKey.publicKey,
         ed25519.SigningContext.Invite,
         payload,
@@ -1792,7 +1791,7 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      ed25519.verify(
+      verifyRecord(
         invitee.signingKey.publicKey,
         ed25519.SigningContext.Invite,
         payload,
@@ -1809,7 +1808,7 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      ed25519.verify(
+      verifyRecord(
         invitee.signingKey.publicKey,
         ed25519.SigningContext.Invite,
         wrongPayload,
@@ -1861,7 +1860,7 @@ describe('invite handshake round trip', () => {
       invitee.wrappingKey.publicKey,
     )
     expect(
-      ed25519.verify(
+      verifyRecord(
         invitee.signingKey.publicKey,
         ed25519.SigningContext.Invite,
         acceptancePayload,
@@ -1903,7 +1902,7 @@ describe('invite handshake round trip', () => {
     expect(completed.admission.day).toBe(ADMISSION_DAY)
     const admissionSig = base64ToBytes(completed.admission.signature)
     expect(
-      ed25519.verify(
+      verifyRecord(
         inviter.signingKey.publicKey,
         ed25519.SigningContext.Admission,
         admission,
@@ -1911,7 +1910,7 @@ describe('invite handshake round trip', () => {
       ),
     ).toBe(true)
     expect(
-      ed25519.verify(
+      verifyRecord(
         inviter.signingKey.publicKey,
         ed25519.SigningContext.RoleGrant,
         admission,
@@ -1919,7 +1918,7 @@ describe('invite handshake round trip', () => {
       ),
     ).toBe(false)
     expect(
-      ed25519.verify(
+      verifyRecord(
         invitee.signingKey.publicKey,
         ed25519.SigningContext.Admission,
         admission,
@@ -2015,13 +2014,13 @@ describe('invite handshake round trip', () => {
       )
     const sig = base64ToBytes(result.signature)
     const verifies = (payload: Uint8Array) =>
-      ed25519.verify(admin.signingKey.publicKey, ed25519.SigningContext.Admission, payload, sig)
+      verifyRecord(admin.signingKey.publicKey, ed25519.SigningContext.Admission, payload, sig)
     expect(verifies(payloadFor(member.wrappingKey.publicKey, 3))).toBe(true)
     // Bound to the keys, the generation and the Admission context.
     expect(verifies(payloadFor(admin.wrappingKey.publicKey, 3))).toBe(false)
     expect(verifies(payloadFor(member.wrappingKey.publicKey, 2))).toBe(false)
     expect(
-      ed25519.verify(
+      verifyRecord(
         admin.signingKey.publicKey,
         ed25519.SigningContext.RoleGrant,
         payloadFor(member.wrappingKey.publicKey, 3),
@@ -2043,7 +2042,7 @@ describe('invite handshake round trip', () => {
     const verifies = (
       payload: Uint8Array,
       ctx: ed25519.SigningContext = ed25519.SigningContext.JoinRequest,
-    ) => ed25519.verify(requester.signingKey.publicKey, ctx, payload, sig)
+    ) => verifyRecord(requester.signingKey.publicKey, ctx, payload, sig)
 
     const wrap = requester.wrappingKey.publicKey
     expect(verifies(payloadFor(requestId, groupId, INVITEE_ID, wrap))).toBe(true)
@@ -2079,7 +2078,7 @@ describe('invite handshake round trip', () => {
     // invite link-holder's, and never handed the real macKey (which
     // travelled only in the link's fragment, which this "server" never
     // saw either).
-    const forgedSigningKey = ed25519.generateSigningKey()
+    const forgedSigningKey = testSigningKey()
     const forgedWrappingKey = {
       privateKey: new Uint8Array(32).fill(5),
       publicKey: new Uint8Array(32).fill(6),
@@ -2098,7 +2097,7 @@ describe('invite handshake round trip', () => {
     // straight past runCompleteInvites.ts's own Ed25519 check with no MAC
     // involved at all.
     expect(
-      ed25519.verify(
+      verifyRecord(
         forgedSigningKey.publicKey,
         ed25519.SigningContext.Invite,
         forgedPayload,
@@ -2160,7 +2159,7 @@ describe('signRoleGrant', () => {
 
     expect(grantSortKey.startsWith(`GRANT#${SUBJECT_ID}#`)).toBe(true)
     const verifies = (role: string, ref: string, sortKey: string) =>
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ed25519.SigningContext.RoleGrant,
         roleGrantPayload(GROUP_ID, SUBJECT_ID, role, sortKey, ref),
@@ -2187,13 +2186,8 @@ describe('signWrapRecord (#280)', () => {
   const GROUP = '88888888-8888-4888-8888-888888888888'
   const at = new Date('2026-10-27T23:59:59Z')
 
-  // A hand-built LiveKeys: signing reads only userId and signingKey, so this
-  // stays off the Argon2 path like signPin's test.
-  const keysFor = (userId: string) => ({
-    userId,
-    signingKey: ed25519.generateSigningKey(),
-    wrappingKey: undefined as never,
-  })
+  // Live keys built without the Argon2 path, like signPin's test.
+  const keysFor = (userId: string) => testLiveKeys(userId)
 
   it('signs exactly the payload a reader rebuilds from the entry, under its own context', () => {
     const keys = keysFor(WRAPPER)
@@ -2202,7 +2196,7 @@ describe('signWrapRecord (#280)', () => {
     const sig = base64ToBytes(signed.wrapSignature)
     const payload = wrapRecordPayload(GROUP, WRAPPER, MEMBER, 5, 3, 'approval', '2026-10-27')
     const verifyUnder = (ctx: ed25519.SigningContext, p = payload) =>
-      ed25519.verify(keys.signingKey.publicKey, ctx, p, sig)
+      verifyRecord(keys.signingKey.publicKey, ctx, p, sig)
     expect(verifyUnder(ed25519.SigningContext.WrapRecord)).toBe(true)
     // Another context, generation, epoch, reason, member or day does not verify.
     expect(verifyUnder(ed25519.SigningContext.RotationRekey)).toBe(false)
@@ -2229,12 +2223,11 @@ describe('signPin', () => {
   const PINNER = '66666666-6666-4666-8666-666666666666'
   const PINNED = '77777777-7777-4777-8777-777777777777'
 
-  // Uses a hand-built LiveKeys: signPin only reads userId and signingKey, and
-  // skipping Argon2 keeps this off the slow path (#163).
+  // Live keys built without Argon2, which keeps this off the slow path (#163).
   it('signs a pin that evaluatePin accepts under the same key, and only that key', () => {
-    const signingKey = ed25519.generateSigningKey()
-    const keys = { userId: PINNER, signingKey, wrappingKey: undefined as never }
-    const bob = ed25519.generateSigningKey()
+    const keys = testLiveKeys(PINNER)
+    const signingKey = keys.signingKey
+    const bob = testSigningKey()
     const wrapping = new Uint8Array(32).fill(8)
     const signed = signPin(
       keys,
@@ -2273,7 +2266,7 @@ describe('signPin', () => {
         served,
       })
     expect(run(signingKey.publicKey)).toBe('match')
-    expect(run(ed25519.generateSigningKey().publicKey)).toBe('bad-signature')
+    expect(run(testSigningKey().publicKey)).toBe('bad-signature')
     expect(run(signingKey.publicKey, PINNED)).toBe('bad-signature')
   })
 })
@@ -2326,7 +2319,7 @@ describe('group key rotation (#58)', () => {
     expect(signed.generation).toBe(5)
     // It verifies as the leaver naming THEMSELVES for the next generation...
     expect(
-      ed25519.verify(
+      verifyRecord(
         leaver.signingKey.publicKey,
         ed25519.SigningContext.RotationStart,
         rotationStartPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 5),
@@ -2340,7 +2333,7 @@ describe('group key rotation (#58)', () => {
       rotationStartPayload('another-group', ADMIN_ID, ADMIN_ID, 5),
     ]) {
       expect(
-        ed25519.verify(
+        verifyRecord(
           leaver.signingKey.publicKey,
           ed25519.SigningContext.RotationStart,
           payload,
@@ -2397,7 +2390,7 @@ describe('group key rotation (#58)', () => {
     const admin = await realUserKeys(ADMIN_ID, 'admin-password-rekey')
     const oldKey = new Uint8Array(32).fill(7)
     // The row is the old group key wrapped to the account's (new) wrapping key.
-    const row = await wrap(
+    const row = await wrapToIdentity(
       admin.wrappingKey.publicKey,
       oldKey,
       handoffWrapAAD(ADMIN_ID, GROUP_ID, 3, admin.wrappingKey.publicKey),
@@ -2426,17 +2419,17 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const pub = admin.signingKey.publicKey
     const payload = rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4, 'self')
-    expect(ed25519.verify(pub, ed25519.SigningContext.RotationRekey, payload, sig)).toBe(true)
+    expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, payload, sig)).toBe(true)
     for (const other of [
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4, 'approval'),
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, 'someone-else', 4, 'self'),
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 3, 'self'),
       rotationRekeyPayload('other-group', ADMIN_ID, ADMIN_ID, 4, 'self'),
     ]) {
-      expect(ed25519.verify(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
+      expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
     }
     expect(
-      ed25519.verify(
+      verifyRecord(
         pub,
         ed25519.SigningContext.RotationStart,
         rotationStartPayload(GROUP_ID, ADMIN_ID, ADMIN_ID, 4),
@@ -2500,7 +2493,7 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const pub = admin.signingKey.publicKey
     expect(
-      ed25519.verify(
+      verifyRecord(
         pub,
         ed25519.SigningContext.RotationRekey,
         rotationRekeyPayload(GROUP_ID, ADMIN_ID, CAROL_ID, 1, 'approval'),
@@ -2513,7 +2506,7 @@ describe('group key rotation (#58)', () => {
       rotationRekeyPayload(GROUP_ID, ADMIN_ID, CAROL_ID, 2, 'approval'),
       rotationRekeyPayload('other-group', ADMIN_ID, CAROL_ID, 1, 'approval'),
     ]) {
-      expect(ed25519.verify(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
+      expect(verifyRecord(pub, ed25519.SigningContext.RotationRekey, other, sig)).toBe(false)
     }
   })
 
@@ -2537,7 +2530,7 @@ describe('group key rotation (#58)', () => {
   it("self-wrap: moves the handed-off key to the caller's entry at the same generation (#62)", async () => {
     const member = await realUserKeys(CAROL_ID, 'carol-password-selfwrap')
     const groupKey = new Uint8Array(32).fill(9)
-    const row = await wrap(
+    const row = await wrapToIdentity(
       member.wrappingKey.publicKey,
       groupKey,
       handoffWrapAAD(CAROL_ID, GROUP_ID, 0, member.wrappingKey.publicKey),
@@ -2567,17 +2560,25 @@ describe('group key rotation (#58)', () => {
     const groupKey = new Uint8Array(32).fill(9)
     const aad = (group: string, gen: number) =>
       handoffWrapAAD(CAROL_ID, group, gen, member.wrappingKey.publicKey)
-    const swapped = await wrap(member.wrappingKey.publicKey, groupKey, aad('other-group', 0))
+    const swapped = await wrapToIdentity(
+      member.wrappingKey.publicKey,
+      groupKey,
+      aad('other-group', 0),
+    )
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, swapped)).rejects.toThrow()
-    const wrongGen = await wrap(member.wrappingKey.publicKey, groupKey, aad(GROUP_ID, 1))
+    const wrongGen = await wrapToIdentity(member.wrappingKey.publicKey, groupKey, aad(GROUP_ID, 1))
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, wrongGen)).rejects.toThrow()
-    const memberEntry = await wrap(
+    const memberEntry = await wrapToIdentity(
       member.wrappingKey.publicKey,
       groupKey,
       memberWrapAAD(GROUP_ID, CAROL_ID, 0),
     )
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, memberEntry)).rejects.toThrow()
-    const short = await wrap(member.wrappingKey.publicKey, new Uint8Array(16), aad(GROUP_ID, 0))
+    const short = await wrapToIdentity(
+      member.wrappingKey.publicKey,
+      new Uint8Array(16),
+      aad(GROUP_ID, 0),
+    )
     await expect(selfWrapFromHandoff(member, GROUP_ID, 0, short)).rejects.toThrow()
   })
 
@@ -2586,11 +2587,11 @@ describe('group key rotation (#58)', () => {
     const oldKey = new Uint8Array(32).fill(7)
     const aad = (group: string, gen: number) =>
       handoffWrapAAD(ADMIN_ID, group, gen, admin.wrappingKey.publicKey)
-    const swapped = await wrap(admin.wrappingKey.publicKey, oldKey, aad('other-group', 3))
+    const swapped = await wrapToIdentity(admin.wrappingKey.publicKey, oldKey, aad('other-group', 3))
     await expect(startSelfRekey(admin, GROUP_ID, 3, swapped)).rejects.toThrow()
-    const wrongGen = await wrap(admin.wrappingKey.publicKey, oldKey, aad(GROUP_ID, 2))
+    const wrongGen = await wrapToIdentity(admin.wrappingKey.publicKey, oldKey, aad(GROUP_ID, 2))
     await expect(startSelfRekey(admin, GROUP_ID, 3, wrongGen)).rejects.toThrow()
-    const memberEntry = await wrap(
+    const memberEntry = await wrapToIdentity(
       admin.wrappingKey.publicKey,
       oldKey,
       memberWrapAAD(GROUP_ID, ADMIN_ID, 3),
@@ -2603,16 +2604,16 @@ describe('group key rotation (#58)', () => {
     const sig = base64ToBytes(started.startSignature)
     const payload = rotationStartPayload(GROUP_ID, ADMIN_ID, SUBJECT_ID, 1)
     const pub = admin.signingKey.publicKey
-    expect(ed25519.verify(pub, ed25519.SigningContext.RotationStart, payload, sig)).toBe(true)
+    expect(verifyRecord(pub, ed25519.SigningContext.RotationStart, payload, sig)).toBe(true)
     // Bound to the subject, the generation, the group and the context.
     for (const other of [
       rotationStartPayload(GROUP_ID, ADMIN_ID, 'someone-else', 1),
       rotationStartPayload(GROUP_ID, ADMIN_ID, SUBJECT_ID, 2),
       rotationStartPayload('other-group', ADMIN_ID, SUBJECT_ID, 1),
     ]) {
-      expect(ed25519.verify(pub, ed25519.SigningContext.RotationStart, other, sig)).toBe(false)
+      expect(verifyRecord(pub, ed25519.SigningContext.RotationStart, other, sig)).toBe(false)
     }
-    expect(ed25519.verify(pub, ed25519.SigningContext.RoleGrant, payload, sig)).toBe(false)
+    expect(verifyRecord(pub, ed25519.SigningContext.RoleGrant, payload, sig)).toBe(false)
   })
 
   it('mints a fresh key every time', async () => {
@@ -2681,7 +2682,30 @@ describe('group key rotation (#58)', () => {
       rewrapGroupKey(admin, GROUP_ID, own, 1, [
         { userId: CAROL_ID, x25519PublicKey: new Uint8Array(31) },
       ]),
-    ).rejects.toThrow(/32 bytes/)
+    ).rejects.toThrow(InvalidPublicKeyError)
+  })
+
+  // #402: every account has an X-Wing key, so a served wrapping key that is
+  // not one is refused, never wrapped to. A bare X25519 key in its place is
+  // the downgrade an untrusted server would try; a low-order X25519 half
+  // would make every wrap to that member fail (review of #409).
+  it('refuses a served wrapping key that is not a valid X-Wing key', async () => {
+    const { admin, started } = await startedRotation()
+    const own = wire(started.removerWrappedKey)
+    const carol = generateXWingKey().publicKey
+    const bareX25519 = carol.slice(XWING_PUBLIC_KEY_SIZE - 32)
+    const lowOrder = Uint8Array.from(carol)
+    lowOrder.fill(0, XWING_PUBLIC_KEY_SIZE - 32)
+    for (const key of [bareX25519, lowOrder]) {
+      await expect(
+        rewrapGroupKey(admin, GROUP_ID, own, 1, [{ userId: CAROL_ID, x25519PublicKey: key }]),
+      ).rejects.toThrow(InvalidPublicKeyError)
+    }
+    // The same member's real X-Wing key is wrapped to.
+    const ok = await rewrapGroupKey(admin, GROUP_ID, own, 1, [
+      { userId: CAROL_ID, x25519PublicKey: carol },
+    ])
+    expect(ok).toHaveLength(1)
   })
 
   it('cannot re-wrap from an entry that is not at the stated generation', async () => {
@@ -2730,7 +2754,7 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
       ref: string,
       sortKey: string,
     ) =>
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ctx,
         successorDesignationPayload(GROUP_ID, USER_ID, successor, period, sortKey, ref),
@@ -2757,7 +2781,7 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
       ADMIN_REF,
     )
     expect(
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ed25519.SigningContext.SuccessorDesignation,
         successorDesignationPayload(GROUP_ID, USER_ID, '', 90, designationSortKey, ADMIN_REF),
@@ -2783,7 +2807,7 @@ describe('signSuccessorDesignation and signSuccessorClaim', () => {
       designation: string,
       sortKey: string,
     ) =>
-      ed25519.verify(
+      verifyRecord(
         keys.signingKey.publicKey,
         ctx,
         successorClaimPayload(GROUP_ID, USER_ID, designation, sortKey),

@@ -15,6 +15,7 @@
 
 import { base64ToBytes, bytesToBase64 } from './base64.js'
 import {
+  liveKeysFromBundle,
   toWireWrapped,
   unwrapOwnGroupKey,
   wrapNewCredentials,
@@ -22,19 +23,22 @@ import {
   type ProgressStep,
   type WireWrapped,
 } from './credential-material.js'
+import { compositeSign, COMPOSITE_SEED_SIZE } from './composite.js'
 import * as ed25519 from './ed25519.js'
+import { wrapToIdentity } from './halves.js'
 import { encodeKeyBundle } from './keybundle.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest } from './key-rotation.js'
 import type { RecoveryMaterial } from './worker-protocol.js'
 import { resealPreferences, type WirePreferencesBlob } from './preferences.js'
-import { generateWrappingKey, wrap, type Wrapped, type WrappingKey } from './x25519.js'
+import type { Wrapped } from './x25519.js'
+import { XWING_SEED_SIZE } from './xwing.js'
 
-/** The new keypairs of a rotation that has begun and not yet committed. */
-export interface PendingRotation {
-  readonly userId: string
-  readonly signingKey: ed25519.SigningKey
-  readonly wrappingKey: WrappingKey
-}
+/**
+ * The new keys of a rotation that has begun and not yet committed: the same
+ * shape as the live keys they replace, built the same way from two fresh
+ * independent seeds.
+ */
+export type PendingRotation = LiveKeys
 
 /** The roster entry ids are 16 bytes (crypto.RosterEntryID). */
 const ROSTER_ENTRY_SIZE = 16
@@ -46,12 +50,14 @@ export function beginKeyRotation(keys: LiveKeys): {
   newSigningPublicKey: string
   newWrappingPublicKey: string
 } {
-  const signingKey = ed25519.generateSigningKey()
-  const wrappingKey = generateWrappingKey()
+  const pending = liveKeysFromBundle(keys.userId, {
+    signingSeed: crypto.getRandomValues(new Uint8Array(COMPOSITE_SEED_SIZE)),
+    wrappingSeed: crypto.getRandomValues(new Uint8Array(XWING_SEED_SIZE)),
+  })
   return {
-    pending: { userId: keys.userId, signingKey, wrappingKey },
-    newSigningPublicKey: bytesToBase64(signingKey.publicKey),
-    newWrappingPublicKey: bytesToBase64(wrappingKey.publicKey),
+    pending,
+    newSigningPublicKey: bytesToBase64(pending.compositeKey.publicKey),
+    newWrappingPublicKey: bytesToBase64(pending.xwingKey.publicKey),
   }
 }
 
@@ -84,7 +90,7 @@ export async function wrapHandoff(
     ciphertext: base64ToBytes(req.ownWrappedGroupKey.ciphertext),
   }
   const groupKey = await unwrapOwnGroupKey(keys, req.groupId, own, req.generation)
-  const wrapped = await wrap(
+  const wrapped = await wrapToIdentity(
     pending.wrappingKey.publicKey,
     groupKey,
     handoffWrapAAD(keys.userId, req.groupId, req.generation, pending.wrappingKey.publicKey),
@@ -103,8 +109,8 @@ export interface SignKeyRotationRequest {
   /** Base64 RosterEntryID of every PIN# and VERIFIED# row the caller has. */
   readonly roster: readonly string[]
   /**
-   * The account's current preferences blob, if it has one. The sealing key derives from the X25519
-   * private key, so it is re-sealed under the NEW one (the server refuses a rotation that leaves an
+   * The account's current preferences blob, if it has one. The sealing key derives from the X-Wing
+   * seed, so it is re-sealed under the NEW one (the server refuses a rotation that leaves an
    * existing blob behind).
    */
   readonly preferencesBlob?: WirePreferencesBlob
@@ -165,18 +171,23 @@ export async function signKeyRotation(
     req.expectedKeyEpoch,
     rosterDigest(entries),
   )
-  const oldSignature = ed25519.sign(keys.signingKey, ed25519.SigningContext.KeyRotation, payload)
-  const newSignature = ed25519.sign(pending.signingKey, ed25519.SigningContext.KeyRotation, payload)
+  // Both signatures are composite (#406): the server checks both halves of each.
+  const oldSignature = compositeSign(keys.compositeKey, ed25519.SigningContext.KeyRotation, payload)
+  const newSignature = compositeSign(
+    pending.compositeKey,
+    ed25519.SigningContext.KeyRotation,
+    payload,
+  )
 
   const bundle = encodeKeyBundle({
-    signingSeed: pending.signingKey.seed,
-    wrappingPrivateKey: pending.wrappingKey.privateKey,
+    signingSeed: pending.compositeKey.seed,
+    wrappingSeed: pending.xwingKey.seed,
   })
   const credentials = await wrapNewCredentials(keys.userId, req.newPassword, bundle, onProgress)
   const preferencesBlob =
     req.preferencesBlob === undefined
       ? undefined
-      : await resealPreferences(keys, pending.wrappingKey.privateKey, req.preferencesBlob)
+      : await resealPreferences(keys, pending.xwingKey.seed, req.preferencesBlob)
 
   return {
     signedDay,
@@ -192,11 +203,7 @@ export async function signKeyRotation(
 
 /** The live keys after the server accepted the rotation. */
 export function commitKeyRotation(pending: PendingRotation): LiveKeys {
-  return {
-    userId: pending.userId,
-    signingKey: pending.signingKey,
-    wrappingKey: pending.wrappingKey,
-  }
+  return pending
 }
 
 /**

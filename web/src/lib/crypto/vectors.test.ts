@@ -177,7 +177,7 @@ interface VectorFile {
   key_bundle: {
     name: string
     signing_seed_hex: string
-    wrapping_private_key_hex: string
+    wrapping_seed_hex: string
     encoded_hex: string
   }[]
   trust_anchor: {
@@ -712,7 +712,7 @@ describe('key bundle vectors', () => {
     it(tc.name, () => {
       const bundle = {
         signingSeed: hexToBytes(tc.signing_seed_hex),
-        wrappingPrivateKey: hexToBytes(tc.wrapping_private_key_hex),
+        wrappingSeed: hexToBytes(tc.wrapping_seed_hex),
       }
 
       const encoded = encodeKeyBundle(bundle)
@@ -720,7 +720,7 @@ describe('key bundle vectors', () => {
 
       const decoded = decodeKeyBundle(hexToBytes(tc.encoded_hex))
       expect(bytesToHex(decoded.signingSeed)).toBe(tc.signing_seed_hex)
-      expect(bytesToHex(decoded.wrappingPrivateKey)).toBe(tc.wrapping_private_key_hex)
+      expect(bytesToHex(decoded.wrappingSeed)).toBe(tc.wrapping_seed_hex)
     })
   }
 })

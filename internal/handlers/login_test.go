@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -22,33 +21,30 @@ import (
 	"github.com/pwntato/undergroundbb/internal/models"
 )
 
-// registeredUser bundles a registered account's response with the real
-// Ed25519 signing key it was registered under, so login tests can produce
-// genuine signatures. wrapPub is the WrappingPublicKey value the account
-// was registered under -- not a real X25519 keypair (nothing in this
-// package's tests ever performs a real ECIES wrap/unwrap against it, the
-// same reasoning group_test.go's fixture GroupKeyWrapped bytes rely on),
-// but a fixed value tests can both register a user under AND sign over in
-// crypto.InviteAcceptancePayload, so acceptInvite's crypto.Verify call
-// checks a real signature against the exact bytes GetUserByID reads back.
+// registeredUser bundles a registered account's response with the real keys
+// it was registered under, so tests can produce genuine signatures.
+//
+//   - signKey is the composite signing key; signPub is its public key, the
+//     account's SigningPublicKey. Login and rotate-keys sign with signKey.
+//   - signPriv is signKey's Ed25519 half, which every other signed record
+//     still uses until #407 (see crypto.VerifyRecord).
+//   - wrapPub is the account's X-Wing WrappingPublicKey. Tests sign over it
+//     (crypto.InviteAcceptancePayload and friends), so the handlers' checks
+//     compare real signatures against the exact bytes GetUserByID reads back.
 type registeredUser struct {
 	username string
 	userID   string
-	signPub  ed25519.PublicKey
+	signKey  *crypto.CompositeSigningKey
+	signPub  []byte
 	signPriv ed25519.PrivateKey
+	wrapKey  *crypto.XWingKey
 	wrapPub  []byte
 }
 
 func registerTestUser(t *testing.T, h *Handler) registeredUser {
 	t.Helper()
-	pub, priv, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
-	wrapPub := make([]byte, 32)
-	if _, err := rand.Read(wrapPub); err != nil {
-		t.Fatalf("rand.Read wrapPub: %v", err)
-	}
+	id := newTestIdentity()
+	pub, priv, wrapPub := id.sign.PublicKey, id.sign.Ed25519PrivateKey(), id.wrap.PublicKey
 
 	username := randomUsername(t)
 	req := validRegisterRequest(username)
@@ -64,7 +60,7 @@ func registerTestUser(t *testing.T, h *Handler) registeredUser {
 		t.Fatalf("decoding register response: %v", err)
 	}
 
-	return registeredUser{username: username, userID: resp.UserID, signPub: pub, signPriv: priv, wrapPub: wrapPub}
+	return registeredUser{username: username, userID: resp.UserID, signKey: id.sign, signPub: pub, signPriv: priv, wrapKey: id.wrap, wrapPub: wrapPub}
 }
 
 func doChallenge(t *testing.T, h *Handler, username string) *httptest.ResponseRecorder {
@@ -110,9 +106,9 @@ func completeLogin(t *testing.T, h *Handler, user registeredUser) *httptest.Resp
 	if err != nil {
 		t.Fatalf("decoding nonce: %v", err)
 	}
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
-		t.Fatalf("Sign: %v", err)
+		t.Fatalf("CompositeSign: %v", err)
 	}
 
 	return doVerify(t, h, verifyRequest{
@@ -230,12 +226,9 @@ func TestChallengeUnknownUsernameDecoyUserIDVaries(t *testing.T) {
 
 func TestVerifyUnknownUsername(t *testing.T) {
 	h := New(config.FromEnv(), testDB(t))
-	_, priv, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
+	priv := newTestIdentity().sign
 	nonce := make([]byte, challengeNonceSize)
-	sig, err := crypto.Sign(priv, crypto.ContextLoginChallenge, nonce)
+	sig, err := crypto.CompositeSign(priv, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -264,12 +257,9 @@ func TestVerifyWrongSignature(t *testing.T) {
 	// which is what should actually fail verification against the stored
 	// public key (as opposed to a malformed/garbage signature, covered
 	// elsewhere).
-	_, otherPriv, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
+	otherPriv := newTestIdentity().sign
 	nonce, _ := base64.StdEncoding.DecodeString(ch.Nonce)
-	wrongSig, err := crypto.Sign(otherPriv, crypto.ContextLoginChallenge, nonce)
+	wrongSig, err := crypto.CompositeSign(otherPriv, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -294,7 +284,7 @@ func TestVerifyReplayFails(t *testing.T) {
 		t.Fatalf("decoding challenge response: %v", err)
 	}
 	nonce, _ := base64.StdEncoding.DecodeString(ch.Nonce)
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -329,7 +319,7 @@ func TestVerifyWithoutChallengeFails(t *testing.T) {
 	// Sign a nonce the server never issued -- no matching CHALLENGE item
 	// exists at all.
 	nonce := make([]byte, challengeNonceSize)
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -351,10 +341,7 @@ func TestVerifyWithoutChallengeFails(t *testing.T) {
 func TestLockoutAfterFiveFailures(t *testing.T) {
 	h := New(config.FromEnv(), testDB(t))
 	user := registerTestUser(t, h)
-	_, otherPriv, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
+	otherPriv := newTestIdentity().sign
 
 	for i := range lockThreshold {
 		chRec := doChallenge(t, h, user.username)
@@ -363,7 +350,7 @@ func TestLockoutAfterFiveFailures(t *testing.T) {
 			t.Fatalf("decoding challenge response: %v", err)
 		}
 		nonce, _ := base64.StdEncoding.DecodeString(ch.Nonce)
-		wrongSig, err := crypto.Sign(otherPriv, crypto.ContextLoginChallenge, nonce)
+		wrongSig, err := crypto.CompositeSign(otherPriv, crypto.ContextLoginChallenge, nonce)
 		if err != nil {
 			t.Fatalf("Sign: %v", err)
 		}
@@ -412,7 +399,7 @@ func TestChallengeFloodDoesNotBlockLogin(t *testing.T) {
 
 	// The user's signature over the FIRST nonce arrives after the flood and must land.
 	nonce, _ := base64.StdEncoding.DecodeString(firstCh.Nonce)
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	if err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -437,7 +424,7 @@ func TestChallengeIssuedAgainAfterSpend(t *testing.T) {
 		t.Fatalf("decoding: %v", err)
 	}
 	nonce, _ := base64.StdEncoding.DecodeString(firstCh.Nonce)
-	sig, _ := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	sig, _ := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	if rec := doVerify(t, h, verifyRequest{Username: user.username, Nonce: firstCh.Nonce, Signature: base64.StdEncoding.EncodeToString(sig)}); rec.Code != http.StatusOK {
 		t.Fatalf("first login status = %d", rec.Code)
 	}
@@ -461,10 +448,7 @@ func TestSharedNonceCanBeSpentWithABadSignature(t *testing.T) {
 	database := testDB(t)
 	h := New(config.FromEnv(), database)
 	user := registerTestUser(t, h)
-	_, otherPriv, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
+	otherPriv := newTestIdentity().sign
 
 	userCh := doChallenge(t, h, user.username)
 	var ch challengeResponse
@@ -480,14 +464,14 @@ func TestSharedNonceCanBeSpentWithABadSignature(t *testing.T) {
 		t.Fatal("setup: the second request was not handed the same nonce")
 	}
 	nonce, _ := base64.StdEncoding.DecodeString(theirs.Nonce)
-	badSig, _ := crypto.Sign(otherPriv, crypto.ContextLoginChallenge, nonce)
+	badSig, _ := crypto.CompositeSign(otherPriv, crypto.ContextLoginChallenge, nonce)
 	rec := doVerify(t, h, verifyRequest{Username: user.username, Nonce: theirs.Nonce, Signature: base64.StdEncoding.EncodeToString(badSig)})
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("bad-signature verify status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 
 	// The user's own signature now finds the nonce spent...
-	goodSig, _ := crypto.Sign(user.signPriv, crypto.ContextLoginChallenge, nonce)
+	goodSig, _ := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
 	rec = doVerify(t, h, verifyRequest{Username: user.username, Nonce: ch.Nonce, Signature: base64.StdEncoding.EncodeToString(goodSig)})
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("user's verify after the nonce was spent status = %d, want %d", rec.Code, http.StatusUnauthorized)
@@ -514,9 +498,9 @@ func TestVerifyMalformedRequests(t *testing.T) {
 		name string
 		req  verifyRequest
 	}{
-		{"empty nonce", verifyRequest{Username: user.username, Nonce: "", Signature: base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))}},
-		{"not base64 nonce", verifyRequest{Username: user.username, Nonce: "not-valid-base64!!", Signature: base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))}},
-		{"wrong length nonce", verifyRequest{Username: user.username, Nonce: base64.StdEncoding.EncodeToString([]byte("short")), Signature: base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))}},
+		{"empty nonce", verifyRequest{Username: user.username, Nonce: "", Signature: base64.StdEncoding.EncodeToString(make([]byte, crypto.CompositeSignatureSize))}},
+		{"not base64 nonce", verifyRequest{Username: user.username, Nonce: "not-valid-base64!!", Signature: base64.StdEncoding.EncodeToString(make([]byte, crypto.CompositeSignatureSize))}},
+		{"wrong length nonce", verifyRequest{Username: user.username, Nonce: base64.StdEncoding.EncodeToString([]byte("short")), Signature: base64.StdEncoding.EncodeToString(make([]byte, crypto.CompositeSignatureSize))}},
 		{"empty signature", verifyRequest{Username: user.username, Nonce: base64.StdEncoding.EncodeToString(make([]byte, challengeNonceSize)), Signature: ""}},
 		{"wrong length signature", verifyRequest{Username: user.username, Nonce: base64.StdEncoding.EncodeToString(make([]byte, challengeNonceSize)), Signature: base64.StdEncoding.EncodeToString([]byte("short"))}},
 	}
@@ -573,5 +557,44 @@ func TestChallengeReturnsUserSpecificMaterial(t *testing.T) {
 	}
 	if ch.Argon2Params.MemoryKiB != stored.Argon2Params.MemoryKiB {
 		t.Errorf("Argon2Params.MemoryKiB = %d, want %d", ch.Argon2Params.MemoryKiB, stored.Argon2Params.MemoryKiB)
+	}
+}
+
+// TestVerifyRefusesAnEd25519OnlySignature is #406's login case: the user's
+// own key makes a valid Ed25519 half, but the ML-DSA-65 half is garbage. The
+// login is refused like any wrong signature and counts toward the lockout,
+// so an attacker who could forge only classical signatures gets nowhere.
+func TestVerifyRefusesAnEd25519OnlySignature(t *testing.T) {
+	database := testDB(t)
+	h := New(config.FromEnv(), database)
+	user := registerTestUser(t, h)
+
+	var ch challengeResponse
+	if err := json.Unmarshal(doChallenge(t, h, user.username).Body.Bytes(), &ch); err != nil {
+		t.Fatalf("decoding challenge response: %v", err)
+	}
+	nonce, _ := base64.StdEncoding.DecodeString(ch.Nonce)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextLoginChallenge, nonce)
+	if err != nil {
+		t.Fatalf("CompositeSign: %v", err)
+	}
+	// Keep the real Ed25519 half and replace the ML-DSA half with junk.
+	for i := ed25519.SignatureSize; i < len(sig); i++ {
+		sig[i] = byte(i)
+	}
+	if !ed25519.Verify(user.signPub[:ed25519.PublicKeySize], crypto.CompositeMessage(crypto.ContextLoginChallenge, nonce), sig[:ed25519.SignatureSize]) {
+		t.Fatal("setup: the Ed25519 half should verify on its own")
+	}
+
+	rec := doVerify(t, h, verifyRequest{Username: user.username, Nonce: ch.Nonce, Signature: base64.StdEncoding.EncodeToString(sig)})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+	got, err := database.GetUserByID(context.Background(), user.userID)
+	if err != nil {
+		t.Fatalf("GetUserByID: %v", err)
+	}
+	if got.FailedVerifyCount != 1 {
+		t.Errorf("FailedVerifyCount = %d, want 1", got.FailedVerifyCount)
 	}
 }

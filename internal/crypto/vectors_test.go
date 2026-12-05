@@ -177,10 +177,10 @@ type credentialWrapVector struct {
 }
 
 type keyBundleVector struct {
-	Name               string `json:"name"`
-	SigningSeedHex     string `json:"signing_seed_hex"`
-	WrappingPrivKeyHex string `json:"wrapping_private_key_hex"`
-	EncodedHex         string `json:"encoded_hex"`
+	Name            string `json:"name"`
+	SigningSeedHex  string `json:"signing_seed_hex"`
+	WrappingSeedHex string `json:"wrapping_seed_hex"`
+	EncodedHex      string `json:"encoded_hex"`
 }
 
 type trustAnchorVector struct {
@@ -822,7 +822,7 @@ func TestVectorFingerprint(t *testing.T) {
 	v := loadVectors(t)
 	for _, tc := range v.Fingerprint {
 		t.Run(tc.Name, func(t *testing.T) {
-			signingPub := ed25519.PublicKey(mustHex(t, tc.SigningPubHex))
+			signingPub := mustHex(t, tc.SigningPubHex)
 			wrappingPub := mustHex(t, tc.WrappingPubHex)
 
 			got, err := Fingerprint(signingPub, wrappingPub)
@@ -905,8 +905,8 @@ func TestVectorKeyBundle(t *testing.T) {
 	for _, tc := range v.KeyBundle {
 		t.Run(tc.Name, func(t *testing.T) {
 			bundle := KeyBundle{
-				SigningSeed:        mustHex(t, tc.SigningSeedHex),
-				WrappingPrivateKey: mustHex(t, tc.WrappingPrivKeyHex),
+				SigningSeed:  mustHex(t, tc.SigningSeedHex),
+				WrappingSeed: mustHex(t, tc.WrappingSeedHex),
 			}
 			want := mustHex(t, tc.EncodedHex)
 
@@ -925,8 +925,8 @@ func TestVectorKeyBundle(t *testing.T) {
 			if !bytes.Equal(decoded.SigningSeed, bundle.SigningSeed) {
 				t.Fatalf("decoded SigningSeed = %x, want %x", decoded.SigningSeed, bundle.SigningSeed)
 			}
-			if !bytes.Equal(decoded.WrappingPrivateKey, bundle.WrappingPrivateKey) {
-				t.Fatalf("decoded WrappingPrivateKey = %x, want %x", decoded.WrappingPrivateKey, bundle.WrappingPrivateKey)
+			if !bytes.Equal(decoded.WrappingSeed, bundle.WrappingSeed) {
+				t.Fatalf("decoded WrappingSeed = %x, want %x", decoded.WrappingSeed, bundle.WrappingSeed)
 			}
 		})
 	}

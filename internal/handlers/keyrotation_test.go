@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -34,13 +33,12 @@ type rotateOpts struct {
 	// signedRoster, when set, is the roster the signatures cover while the
 	// request lists roster instead.
 	signedRoster [][]byte
-	newWrap      []byte // default: random
-	newSignPub   ed25519.PublicKey
-	newSignPriv  ed25519.PrivateKey
-	oldSigner    ed25519.PrivateKey // default: the user's own key
+	newWrap      []byte // default: a fresh X-Wing key
+	newSignKey   *crypto.CompositeSigningKey
+	oldSigner    *crypto.CompositeSigningKey // default: the user's own key
 	// newSigner, when set, makes the second signature with a key that is not the
 	// new one, leaving the first (and the payload) valid.
-	newSigner ed25519.PrivateKey
+	newSigner *crypto.CompositeSigningKey
 	prefs     *wrappedBlob
 }
 
@@ -65,32 +63,28 @@ func signedRotation(t *testing.T, user registeredUser, o rotateOpts) rotation {
 		o.day = utcToday()
 	}
 	if o.newWrap == nil {
-		o.newWrap = randBytes(32)
+		o.newWrap = newWrappingPub()
 	}
-	if o.newSignPub == nil {
-		pub, priv, err := crypto.GenerateSigningKey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		o.newSignPub, o.newSignPriv = pub, priv
+	if o.newSignKey == nil {
+		o.newSignKey = newTestIdentity().sign
 	}
 	if o.oldSigner == nil {
-		o.oldSigner = user.signPriv
+		o.oldSigner = user.signKey
 	}
 	signed := o.signedRoster
 	if signed == nil {
 		signed = o.roster
 	}
-	payload := crypto.KeyRotationPayload(user.userID, user.signPub, user.wrapPub, o.newSignPub, o.newWrap, o.day, o.epoch, crypto.RosterDigest(signed))
-	oldSig, err := crypto.Sign(o.oldSigner, crypto.ContextKeyRotation, payload)
+	payload := crypto.KeyRotationPayload(user.userID, user.signPub, user.wrapPub, o.newSignKey.PublicKey, o.newWrap, o.day, o.epoch, crypto.RosterDigest(signed))
+	oldSig, err := crypto.CompositeSign(o.oldSigner, crypto.ContextKeyRotation, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSigningKey := o.newSignPriv
+	newSigningKey := o.newSignKey
 	if o.newSigner != nil {
 		newSigningKey = o.newSigner
 	}
-	newSig, err := crypto.Sign(newSigningKey, crypto.ContextKeyRotation, payload)
+	newSig, err := crypto.CompositeSign(newSigningKey, crypto.ContextKeyRotation, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,13 +93,14 @@ func signedRotation(t *testing.T, user registeredUser, o rotateOpts) rotation {
 		roster = append(roster, pinB64(e))
 	}
 	next := user
-	next.signPub, next.signPriv, next.wrapPub = o.newSignPub, o.newSignPriv, o.newWrap
+	next.signKey, next.signPub, next.signPriv, next.wrapPub = o.newSignKey, o.newSignKey.PublicKey, o.newSignKey.Ed25519PrivateKey(), o.newWrap
+	next.wrapKey = nil // only the public key is known for a rotation's new wrapping key
 	return rotation{
 		req: rotateKeysRequest{
 			ExpectedKeyEpoch:          o.epoch,
 			ExpectedCredentialVersion: o.credVersion,
 			SignedDay:                 o.day,
-			NewSigningPublicKey:       pinB64(o.newSignPub),
+			NewSigningPublicKey:       pinB64(o.newSignKey.PublicKey),
 			NewWrappingPublicKey:      pinB64(o.newWrap),
 			Roster:                    roster,
 			OldSignature:              pinB64(oldSig),
@@ -240,7 +235,8 @@ func TestRotateKeysCommits(t *testing.T) {
 func TestRotateKeysRejections(t *testing.T) {
 	h := New(config.FromEnv(), testDB(t))
 	user, cookie := loggedInUser(t, h)
-	otherPub, otherPriv, _ := crypto.GenerateSigningKey()
+	other := newTestIdentity().sign
+	otherPub := other.PublicKey
 	stranger := randBytes(16)
 
 	cases := []struct {
@@ -251,15 +247,33 @@ func TestRotateKeysRejections(t *testing.T) {
 		wantErr  string
 		noCode   bool
 	}{
-		{name: "old signature from another key", opts: rotateOpts{oldSigner: otherPriv}, wantCode: 400},
+		{name: "old signature from another key", opts: rotateOpts{oldSigner: other}, wantCode: 400},
+		{name: "old signature with a broken ML-DSA half", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.OldSignature = breakMLDSAHalf(t, r.OldSignature)
+		}, wantCode: 400},
+		{name: "new signature with a broken ML-DSA half", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.NewSignature = breakMLDSAHalf(t, r.NewSignature)
+		}, wantCode: 400},
+		{name: "new signing key is a bare Ed25519 key", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.NewSigningPublicKey = pinB64(otherPub[:32])
+		}, wantCode: 400},
+		{name: "new signing key with a small-order Ed25519 half", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.NewSigningPublicKey = pinB64(smallOrderEd25519Half(otherPub))
+		}, wantCode: 400},
+		{name: "new wrapping key is a bare X25519 key", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.NewWrappingPublicKey = pinB64(newWrappingPub()[crypto.XWingPublicKeySize-32:])
+		}, wantCode: 400},
+		{name: "new wrapping key with a low-order X25519 half", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
+			r.NewWrappingPublicKey = pinB64(lowOrderX25519Half(newWrappingPub()))
+		}, wantCode: 400},
 		{name: "signed against the wrong epoch", opts: rotateOpts{epoch: 0}, mutate: func(r *rotateKeysRequest) { r.ExpectedKeyEpoch = 1 }, wantCode: 409, wantErr: "key_epoch_stale"},
 		{name: "roster differs from the signed digest", opts: rotateOpts{roster: [][]byte{stranger}, signedRoster: [][]byte{}}, wantCode: 400},
 		{name: "day out of skew", opts: rotateOpts{day: time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")}, wantCode: 400, wantErr: "signed_day_stale"},
 		// A future day becomes valid later, so it must not read as expired.
 		{name: "day in the future", opts: rotateOpts{day: time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02")}, wantCode: 400, noCode: true},
 		{name: "new wrapping key equals the old one", opts: rotateOpts{newWrap: user.wrapPub}, wantCode: 400},
-		{name: "new signing key equals the old one", opts: rotateOpts{newSignPub: user.signPub, newSignPriv: user.signPriv}, wantCode: 400},
-		{name: "second signature not made by the new key", opts: rotateOpts{newSigner: otherPriv}, wantCode: 400},
+		{name: "new signing key equals the old one", opts: rotateOpts{newSignKey: user.signKey}, wantCode: 400},
+		{name: "second signature not made by the new key", opts: rotateOpts{newSigner: other}, wantCode: 400},
 		{name: "new signing key swapped after signing", opts: rotateOpts{}, mutate: func(r *rotateKeysRequest) {
 			r.NewSigningPublicKey = pinB64(otherPub)
 		}, wantCode: 400},
@@ -385,7 +399,7 @@ func TestRotateKeysChainsIntervalsAndKeyChanges(t *testing.T) {
 		t.Error("a rotation with the cooldown off wrote a ROTCOOLDOWN row")
 	}
 	// A key used before cannot come back.
-	third := signedRotation(t, second.next, rotateOpts{epoch: 2, credVersion: 3, newSignPub: user.signPub, newSignPriv: user.signPriv})
+	third := signedRotation(t, second.next, rotateOpts{epoch: 2, credVersion: 3, newSignKey: user.signKey})
 	if rec := doRotateKeys(t, h, loginCookie(t, h, second.next), third.req); rec.Code != http.StatusBadRequest {
 		t.Errorf("re-using a superseded signing key: %d, want 400", rec.Code)
 	}
@@ -474,7 +488,7 @@ func TestRotateKeysNeedsAHandoffForEveryAdminGroup(t *testing.T) {
 	memberOnly := createPrivateGroup(t, h, other, otherCookie)
 	addMember(t, memberOnly, user, "member")
 
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	rot := signedRotation(t, user, rotateOpts{newWrap: newWrap})
 	rec := doRotateKeys(t, h, cookie, rot.req)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "handoff_required" {
@@ -497,7 +511,7 @@ func TestRotateKeysNeedsAHandoffForEveryAdminGroup(t *testing.T) {
 	}
 
 	// A row naming a different new key does not count.
-	if rec := doPutHandoff(t, h, cookie, adminB, handoffBody(randBytes(32), 0)); rec.Code != http.StatusNoContent {
+	if rec := doPutHandoff(t, h, cookie, adminB, handoffBody(newWrappingPub(), 0)); rec.Code != http.StatusNoContent {
 		t.Fatalf("put handoff B: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = doRotateKeys(t, h, cookie, rot.req)
@@ -520,7 +534,7 @@ func TestRotateKeysNeedsAHandoffForEveryAdminGroup(t *testing.T) {
 
 func TestRotateKeysHandoffRowMustBeAtTheGroupsGeneration(t *testing.T) {
 	f := startRotation(t) // group at generation 1, owner is an admin at 1
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	owner := f.owner
 	// A row for generation 0 is stale the moment the group is at 1.
 	rec := doPutHandoff(t, f.h, f.ownerCookie, f.gid, handoffBody(newWrap, 0))
@@ -558,7 +572,7 @@ func TestRotateKeysWaitsForARotationThatHasNotReachedTheCaller(t *testing.T) {
 	f := startRotation(t) // group at generation 1; carol is at 0
 	setMemberRole(t, f.gid, f.carol.userID, "admin")
 	carolCookie := loginCookie(t, f.h, f.carol)
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 
 	// carol cannot write a row for a key she does not hold.
 	rec := doPutHandoff(t, f.h, carolCookie, f.gid, handoffBody(newWrap, 1))
@@ -590,7 +604,7 @@ func TestPutHandoffRefusals(t *testing.T) {
 	gid := createPrivateGroup(t, h, user, cookie)
 	member, memberCookie := loggedInUser(t, h)
 	addMember(t, gid, member, "member")
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 
 	cases := []struct {
 		name   string
@@ -630,7 +644,7 @@ func TestHandoffListAndDelete(t *testing.T) {
 	h := New(config.FromEnv(), testDB(t))
 	user, cookie := loggedInUser(t, h)
 	gid := createPrivateGroup(t, h, user, cookie)
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	if rec := doPutHandoff(t, h, cookie, gid, handoffBody(newWrap, 0)); rec.Code != http.StatusNoContent {
 		t.Fatalf("put: %d %s", rec.Code, rec.Body.String())
 	}
@@ -666,7 +680,7 @@ func TestCommittedHandoffIsNeverReplacedAndBlocksTheNextRotation(t *testing.T) {
 	h := noCooldown(t)
 	user, cookie := loggedInUser(t, h)
 	gid := createPrivateGroup(t, h, user, cookie)
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	if rec := doPutHandoff(t, h, cookie, gid, handoffBody(newWrap, 0)); rec.Code != http.StatusNoContent {
 		t.Fatalf("put: %d %s", rec.Code, rec.Body.String())
 	}
@@ -683,7 +697,7 @@ func TestCommittedHandoffIsNeverReplacedAndBlocksTheNextRotation(t *testing.T) {
 		t.Errorf("a row naming the current key: %d, want 400 (it is the current key)", rec.Code)
 	}
 	// Nor can a row for the next rotation take its place.
-	rec = doPutHandoff(t, h, fresh, gid, handoffBody(randBytes(32), 0))
+	rec = doPutHandoff(t, h, fresh, gid, handoffBody(newWrappingPub(), 0))
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "handoff_pending" {
 		t.Fatalf("a row for the next rotation: %d %s, want 409 handoff_pending", rec.Code, rec.Body.String())
 	}
@@ -705,7 +719,7 @@ func TestCommittedHandoffIsNeverReplacedAndBlocksTheNextRotation(t *testing.T) {
 	// Once the caller no longer administers the group nothing can use the row,
 	// so it stops blocking and the rotation's sweep removes it.
 	setMemberRole(t, gid, user.userID, "member")
-	newerWrap := randBytes(32)
+	newerWrap := newWrappingPub()
 	third := signedRotation(t, first.next, rotateOpts{epoch: 1, credVersion: 2, newWrap: newerWrap})
 	if rec := doRotateKeys(t, h, fresh, third.req); rec.Code != http.StatusOK {
 		t.Fatalf("after demotion: %d %s", rec.Code, rec.Body.String())
@@ -721,7 +735,7 @@ func TestRotateKeysSweepsRowsNothingCanUse(t *testing.T) {
 	kept := createPrivateGroup(t, h, user, cookie)
 	demoted := createPrivateGroup(t, h, user, cookie)
 	abandoned := createPrivateGroup(t, h, user, cookie)
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	for _, g := range []string{kept, demoted} {
 		if rec := doPutHandoff(t, h, cookie, g, handoffBody(newWrap, 0)); rec.Code != http.StatusNoContent {
 			t.Fatalf("put: %d %s", rec.Code, rec.Body.String())
@@ -730,7 +744,7 @@ func TestRotateKeysSweepsRowsNothingCanUse(t *testing.T) {
 	// An earlier attempt that never committed left a row naming another key.
 	// Rotation does not need it, because the caller no longer administers that
 	// group by the time they rotate.
-	if rec := doPutHandoff(t, h, cookie, abandoned, handoffBody(randBytes(32), 0)); rec.Code != http.StatusNoContent {
+	if rec := doPutHandoff(t, h, cookie, abandoned, handoffBody(newWrappingPub(), 0)); rec.Code != http.StatusNoContent {
 		t.Fatalf("put abandoned: %d %s", rec.Code, rec.Body.String())
 	}
 	setMemberRole(t, abandoned, user.userID, "member")
@@ -793,7 +807,7 @@ func TestUserProjectionServesTheKeyChangeChainWithoutTheRoster(t *testing.T) {
 	digest, _ := base64.StdEncoding.DecodeString(link.RosterDigest)
 	oldSig, _ := base64.StdEncoding.DecodeString(link.OldSignature)
 	payload := crypto.KeyRotationPayload(user.userID, user.signPub, user.wrapPub, first.next.signPub, first.next.wrapPub, link.Day, 0, digest)
-	if !crypto.Verify(user.signPub, crypto.ContextKeyRotation, payload, oldSig) {
+	if !crypto.CompositeVerify(user.signPub, crypto.ContextKeyRotation, payload, oldSig) {
 		t.Error("the served link does not verify under the old key")
 	}
 	// The roster itself is not in the response: its length is private.
@@ -885,7 +899,7 @@ func TestDeleteAccountSweepsHandoffAndCooldownRowsButKeepsTheChain(t *testing.T)
 // afterwards with a session for it.
 func rotateUser(t *testing.T, h *Handler, user registeredUser, cookie *http.Cookie, adminGroups ...string) (registeredUser, *http.Cookie) {
 	t.Helper()
-	newWrap := randBytes(32)
+	newWrap := newWrappingPub()
 	for _, gid := range adminGroups {
 		gen, err := strconv.ParseInt(numAttr(getRow(t, "GROUP#"+gid, "MEMBER#"+user.userID), "Generation"), 10, 64)
 		if err != nil {
@@ -1036,7 +1050,7 @@ func rotateKeysInput(t *testing.T, h *Handler, userID string, mutate func(*db.Ro
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, _, _ := crypto.GenerateSigningKey()
+	pub := newSigningPub()
 	in := db.RotateKeysInput{
 		Credentials: db.RewrapCredentialsInput{
 			UserID:                     userID,
@@ -1056,7 +1070,7 @@ func rotateKeysInput(t *testing.T, h *Handler, userID string, mutate func(*db.Ro
 		OldSigningPublicKey:  user.SigningPublicKey,
 		OldWrappingPublicKey: user.WrappingPublicKey,
 		NewSigningPublicKey:  pub,
-		NewWrappingPublicKey: randBytes(32),
+		NewWrappingPublicKey: newWrappingPub(),
 		SupersededFrom:       "1970-01-01T00:00:00Z",
 		SupersededUntil:      utcToday() + "T00:00:00Z",
 		KeyChange:            models.KeyChange{Day: utcToday()},
@@ -1197,7 +1211,7 @@ func TestPutHandoffTransactionRefusesAKeyThatMovedUnderIt(t *testing.T) {
 	gid := createPrivateGroup(t, h, user, cookie)
 	err := h.db.PutHandoff(t.Context(), db.PutHandoffInput{
 		UserID: user.userID, GroupID: gid, Generation: 0,
-		NewWrappingPublicKey: randBytes(32),
+		NewWrappingPublicKey: newWrappingPub(),
 		WrappedGroupKey:      models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CurrentWrappingKey:   randBytes(32), // not the account's
 	})
@@ -1218,7 +1232,7 @@ func TestPutHandoffTransactionRefusesAKeyThatMovedUnderIt(t *testing.T) {
 	}
 	err = h.db.PutHandoff(t.Context(), db.PutHandoffInput{
 		UserID: user.userID, GroupID: gid, Generation: 0,
-		NewWrappingPublicKey: randBytes(32),
+		NewWrappingPublicKey: newWrappingPub(),
 		WrappedGroupKey:      models.WrappedKey{EphemeralPub: randBytes(32), Nonce: randBytes(12), Ciphertext: randBytes(48)},
 		CurrentWrappingKey:   current.WrappingPublicKey,
 	})
@@ -1238,7 +1252,7 @@ func TestRotateKeysFailsWhenAHandoffChangedAfterTheCheck(t *testing.T) {
 	user, cookie := loggedInUser(t, h)
 	gid := createPrivateGroup(t, h, user, cookie)
 	ctx := t.Context()
-	keyA, keyB := randBytes(32), randBytes(32)
+	keyA, keyB := newWrappingPub(), newWrappingPub()
 	if rec := doPutHandoff(t, h, cookie, gid, handoffBody(keyA, 0)); rec.Code != http.StatusNoContent {
 		t.Fatalf("put A: %d %s", rec.Code, rec.Body.String())
 	}

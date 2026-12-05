@@ -362,7 +362,7 @@ func (h *Handler) selfRekey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.RotationRekeyPayload(groupID, userID, userID, req.Generation, crypto.RekeyReasonSelf)
-	if !crypto.Verify(self.SigningPublicKey, crypto.ContextRotationRekey, payload, sig) {
+	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextRotationRekey, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "startSignature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}

@@ -22,7 +22,8 @@
 // Pure and never throws.
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import { buildOwnKeyHistory, signingKeysOn, type WireKeyChange } from './own-history.js'
 import { signedPayload } from './payload.js'
 
@@ -161,7 +162,7 @@ export function checkSignedItem(input: {
     ciphertext,
   )
   return signingKeysOn(history, current, day).some((k) =>
-    verify(k, input.context, payload, signature),
+    verifyRecord(k, input.context, payload, signature),
   )
     ? { kind: 'valid' }
     : { kind: 'invalid' }

@@ -14,21 +14,24 @@ import {
   wrapHandoff,
 } from './rotation-material.js'
 import { openPreferences, sealPreferences } from './preferences.js'
-import { generateWrappingKey, unwrap, wrap } from './x25519.js'
+import { wrapToIdentity } from './halves.js'
+import { unwrap } from './x25519.js'
+import { testLiveKeys } from './identity.testkit.js'
+import { compositeVerify } from './composite.js'
 
 const USER = '11111111-2222-4333-8444-555555555555'
 const GROUP = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
 function liveKeys(): LiveKeys {
-  return {
-    userId: USER,
-    signingKey: ed25519.generateSigningKey(),
-    wrappingKey: generateWrappingKey(),
-  }
+  return testLiveKeys(USER)
 }
 
 async function ownEntry(keys: LiveKeys, groupKey: Uint8Array, generation: number) {
-  const w = await wrap(keys.wrappingKey.publicKey, groupKey, memberWrapAAD(GROUP, USER, generation))
+  const w = await wrapToIdentity(
+    keys.wrappingKey.publicKey,
+    groupKey,
+    memberWrapAAD(GROUP, USER, generation),
+  )
   return {
     ephemeralPub: bytesToBase64(w.ephemeralPub),
     nonce: bytesToBase64(w.nonce),
@@ -99,11 +102,7 @@ describe('wrapHandoff', () => {
       generation: 3,
     })
     // After the rotation commits, the account holds the pending keys.
-    const newKeys: LiveKeys = {
-      userId: USER,
-      signingKey: pending.signingKey,
-      wrappingKey: pending.wrappingKey,
-    }
+    const newKeys: LiveKeys = commitKeyRotation(pending)
     const started = await startSelfRekey(newKeys, GROUP, out.generation, {
       ephemeralPub: base64ToBytes(out.wrappedGroupKey.ephemeralPub),
       nonce: base64ToBytes(out.wrappedGroupKey.nonce),
@@ -186,17 +185,17 @@ describe('signKeyRotation', () => {
     )
     const ctx = ed25519.SigningContext.KeyRotation
     expect(
-      ed25519.verify(keys.signingKey.publicKey, ctx, payload, base64ToBytes(out.oldSignature)),
+      compositeVerify(keys.signingKey.publicKey, ctx, payload, base64ToBytes(out.oldSignature)),
     ).toBe(true)
     expect(
-      ed25519.verify(pending.signingKey.publicKey, ctx, payload, base64ToBytes(out.newSignature)),
+      compositeVerify(pending.signingKey.publicKey, ctx, payload, base64ToBytes(out.newSignature)),
     ).toBe(true)
     // Each signature is under its own key only.
     expect(
-      ed25519.verify(pending.signingKey.publicKey, ctx, payload, base64ToBytes(out.oldSignature)),
+      compositeVerify(pending.signingKey.publicKey, ctx, payload, base64ToBytes(out.oldSignature)),
     ).toBe(false)
     expect(
-      ed25519.verify(keys.signingKey.publicKey, ctx, payload, base64ToBytes(out.newSignature)),
+      compositeVerify(keys.signingKey.publicKey, ctx, payload, base64ToBytes(out.newSignature)),
     ).toBe(false)
     expect(out.roster).toEqual(roster)
 

@@ -142,7 +142,7 @@ func (h *Handler) putDesignation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SuccessorDesignationPayload(groupID, userID, req.SuccessorUserID, req.PeriodDays, req.DesignationSortKey, req.AdminGrantRef)
-	if !crypto.Verify(admin.SigningPublicKey, crypto.ContextSuccessorDesignation, payload, sig) {
+	if !crypto.VerifyRecord(admin.SigningPublicKey, crypto.ContextSuccessorDesignation, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}

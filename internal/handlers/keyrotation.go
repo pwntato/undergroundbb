@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,9 +18,11 @@ import (
 
 const (
 	// maxRotateKeysBodyBytes bounds POST /api/account/rotate-keys: the
-	// credential re-wrap (as for a password change) plus the roster list, up to
-	// maxRosterEntries 16-byte ids.
-	maxRotateKeysBodyBytes = 256 * 1024
+	// credential re-wrap (as for a password change), the new composite and
+	// X-Wing public keys (about 4.3 KB in base64), two composite signatures
+	// (about 9 KB), plus the roster list, up to maxRosterEntries 16-byte ids
+	// (about 27 bytes each as a JSON base64 string, 221 KB in all).
+	maxRotateKeysBodyBytes = 320 * 1024
 	// maxRosterEntries bounds the roster behind a rotation's digest: one id per
 	// PIN# and VERIFIED# row the caller holds. A row per entry keeps the
 	// KEYCHANGE# item (16 bytes an entry, 8192 of them is 128 KiB) well inside
@@ -53,9 +54,9 @@ type rotateKeysRequest struct {
 	OldSignature string `json:"oldSignature"`
 	NewSignature string `json:"newSignature"`
 
-	// PreferencesBlob is the preferences blob re-sealed under the new X25519
+	// PreferencesBlob is the preferences blob re-sealed under the new wrapping
 	// key. Required when the account has one: the sealing key derives from the
-	// X25519 private key, so the old blob would otherwise become unreadable.
+	// X-Wing seed, so the old blob would otherwise become unreadable.
 	PreferencesBlob *wrappedBlob `json:"preferencesBlob,omitempty"`
 
 	credentialRewrapFields
@@ -111,22 +112,16 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "expectedCredentialVersion: must be positive")
 		return
 	}
-	newSigning, err := decodeBase64Field(req.NewSigningPublicKey, ed25519.PublicKeySize, ed25519.PublicKeySize)
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "newSigningPublicKey: "+err.Error())
+	newSigning, newWrapping, ok := decodeIdentityKeys(w, req.NewSigningPublicKey, req.NewWrappingPublicKey, "newSigningPublicKey", "newWrappingPublicKey")
+	if !ok {
 		return
 	}
-	newWrapping, err := decodeBase64Field(req.NewWrappingPublicKey, x25519PublicKeySize, x25519PublicKeySize)
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "newWrappingPublicKey: "+err.Error())
-		return
-	}
-	oldSig, err := decodeBase64Field(req.OldSignature, ed25519.SignatureSize, ed25519.SignatureSize)
+	oldSig, err := decodeBase64Field(req.OldSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "oldSignature: "+err.Error())
 		return
 	}
-	newSig, err := decodeBase64Field(req.NewSignature, ed25519.SignatureSize, ed25519.SignatureSize)
+	newSig, err := decodeBase64Field(req.NewSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "newSignature: "+err.Error())
 		return
@@ -220,11 +215,11 @@ func (h *Handler) rotateKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	digest := crypto.RosterDigest(roster)
 	payload := crypto.KeyRotationPayload(userID, user.SigningPublicKey, user.WrappingPublicKey, newSigning, newWrapping, req.SignedDay, user.KeyEpoch, digest)
-	if !crypto.Verify(user.SigningPublicKey, crypto.ContextKeyRotation, payload, oldSig) {
+	if !crypto.CompositeVerify(user.SigningPublicKey, crypto.ContextKeyRotation, payload, oldSig) {
 		WriteError(w, http.StatusBadRequest, "oldSignature: does not verify under your current key")
 		return
 	}
-	if !crypto.Verify(newSigning, crypto.ContextKeyRotation, payload, newSig) {
+	if !crypto.CompositeVerify(newSigning, crypto.ContextKeyRotation, payload, newSig) {
 		WriteError(w, http.StatusBadRequest, "newSignature: does not verify under the new key")
 		return
 	}
@@ -453,7 +448,10 @@ func (h *Handler) putHandoff(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "generation: must not be negative")
 		return
 	}
-	newWrapping, err := decodeBase64Field(req.NewWrappingPublicKey, x25519PublicKeySize, x25519PublicKeySize)
+	newWrapping, err := decodeBase64Field(req.NewWrappingPublicKey, crypto.XWingPublicKeySize, crypto.XWingPublicKeySize)
+	if err == nil && crypto.ParseXWingPublicKey(newWrapping) != nil {
+		err = errors.New("not a valid X-Wing public key")
+	}
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "newWrappingPublicKey: "+err.Error())
 		return

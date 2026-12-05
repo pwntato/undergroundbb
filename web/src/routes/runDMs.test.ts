@@ -7,7 +7,6 @@ import * as ed25519 from '@/lib/crypto/ed25519'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { admissionPayload } from '@/lib/crypto/group'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
-import { generateWrappingKey } from '@/lib/crypto/x25519'
 import { CLOCK_SKEW_MESSAGE } from './replyState'
 import {
   acceptDMFailureMessage,
@@ -23,6 +22,7 @@ import {
   type DMMaterial,
   type StartDMDeps,
 } from './runDMs'
+import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const ME = '22222222-2222-4222-8222-222222222222'
@@ -44,8 +44,8 @@ interface Person {
   readonly xRaw: Uint8Array
 }
 function person(): Person {
-  const signing = ed25519.generateSigningKey()
-  const wrapping = generateWrappingKey()
+  const signing = testSigningKey()
+  const wrapping = testWrappingKey()
   return {
     signing,
     edB64: bytesToBase64(signing.publicKey),
@@ -289,7 +289,7 @@ describe('runStartDM', () => {
 
   it('sends nothing, and signs nothing, when only the wrapping key changed', async () => {
     const shown = person()
-    const sameSigning = { ...shown, xB64: bytesToBase64(generateWrappingKey().publicKey) }
+    const sameSigning = { ...shown, xB64: bytesToBase64(testWrappingKey().publicKey) }
     const deps = startDeps(shown, { served: served(sameSigning, OTHER) })
     const out = await runStartDM(deps, OTHER, prints(shown), MATERIAL, 30)
     expect(out).toEqual({ ok: false, kind: 'keysChanged' })
@@ -585,7 +585,7 @@ describe('prepareAcceptDM', () => {
   it('refuses when only the X25519 key differs from this device’s', async () => {
     const sender = person()
     const dm = incoming(sender, {
-      recipientX25519PublicKey: bytesToBase64(generateWrappingKey().publicKey),
+      recipientX25519PublicKey: bytesToBase64(testWrappingKey().publicKey),
     })
     expect(await prepareAcceptDM(acceptDeps(sender), dm)).toEqual({
       ok: false,

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ListGrantsResponse } from '@/lib/api/groups'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
 import type { DesignationRecord, GrantRecord } from '@/lib/crypto/grant-chain'
 import {
   roleGrantPayload,
@@ -20,6 +20,7 @@ import { buildOwnKeyHistory } from '@/lib/crypto/own-history'
 import { makeKeyChange, rowId } from '@/lib/crypto/own-history.testkit'
 import type { StoredAnchorPin } from '@/lib/groups/anchorPin'
 import { checkForView, checkGrants, type GrantCheck, type GrantCheckDeps } from './runGrantCheck'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const CREATOR = 'c0000000-0000-4000-8000-000000000001'
@@ -27,7 +28,7 @@ const ALICE = 'a0000000-0000-4000-8000-000000000002'
 const BOB = 'b0000000-0000-4000-8000-000000000003'
 const EVE = 'e0000000-0000-4000-8000-000000000004'
 const SELF = 'f0000000-0000-4000-8000-000000000005'
-const WRAP = new Uint8Array(32).fill(3)
+const WRAP = fixedWrappingPublicKey(3)
 
 let n = 0
 const sk = (subject: string, day: string) =>
@@ -70,9 +71,9 @@ function user(id: string, key: SigningKey): UserProjection {
 }
 
 function world() {
-  const creatorKey = generateSigningKey()
-  const aliceKey = generateSigningKey()
-  const selfKey = generateSigningKey()
+  const creatorKey = testSigningKey()
+  const aliceKey = testSigningKey()
+  const selfKey = testSigningKey()
   const rootSk = sk(CREATOR, '2026-03-01')
   const anchor = {
     creatorUserId: CREATOR,
@@ -209,7 +210,7 @@ describe('checkGrants', () => {
   it('does not pin an anchor whose root does not verify, and confirms nobody, baseline members included', async () => {
     const w = world()
     // A root signed by a key the creator never held: the server's forged anchor.
-    const evil = generateSigningKey()
+    const evil = testSigningKey()
     const forged = {
       ...w.anchor,
       creatorSigningPublicKey: b64(evil.publicKey),
@@ -276,7 +277,7 @@ describe('checkGrants', () => {
     const d = deps(w)
     d.pins.set(GROUP, {
       creatorUserId: CREATOR,
-      creatorSigningPublicKey: b64(generateSigningKey().publicKey),
+      creatorSigningPublicKey: b64(testSigningKey().publicKey),
     })
     const r = await checkGrants(d, GROUP, MEMBERS)
     if (r.state !== 'checked') throw new Error('expected checked')
@@ -357,7 +358,7 @@ describe('checkGrants key pinning (#63)', () => {
     const w = world()
     const d = deps(w)
     await checkGrants(d, GROUP, MEMBERS)
-    const eve = generateSigningKey()
+    const eve = testSigningKey()
     w.users.set(ALICE, user(ALICE, eve))
     const forgedBob = grant(eve, BOB, 'ambassador', ALICE, '2026-03-05', w.alice.sortKey)
     const { listGrants } = deps(w, { pages: [[w.root, w.alice, forgedBob]] })
@@ -373,7 +374,7 @@ describe('checkGrants key pinning (#63)', () => {
     const w = world()
     const d = deps(w)
     await checkGrants(d, GROUP, MEMBERS)
-    const extra = generateSigningKey()
+    const extra = testSigningKey()
     w.users.set(ALICE, {
       ...user(ALICE, w.aliceKey),
       supersededSigningKeys: [
@@ -394,7 +395,7 @@ describe('checkGrants key pinning (#63)', () => {
     await checkGrants(d, GROUP, MEMBERS)
     w.users.set(CREATOR, {
       ...user(CREATOR, w.creatorKey),
-      wrappingPublicKey: b64(new Uint8Array(32).fill(4)),
+      wrappingPublicKey: b64(fixedWrappingPublicKey(4)),
     })
     const r = checked(await checkGrants(d, GROUP, MEMBERS))
     expect(r.blockedKeyUsers).toEqual([CREATOR])
@@ -423,7 +424,7 @@ describe('checkGrants key pinning (#63)', () => {
     await checkGrants(d, GROUP, MEMBERS)
     d.keyPins.set(ALICE, {
       ...d.keyPins.get(ALICE)!,
-      pinnerSigningPublicKey: b64(generateSigningKey().publicKey),
+      pinnerSigningPublicKey: b64(testSigningKey().publicKey),
     })
     expect(checked(await checkGrants(d, GROUP, MEMBERS)).blockedKeyUsers).toEqual([ALICE])
   })
@@ -505,7 +506,7 @@ describe('checkGrants key pinning (#63)', () => {
     expect(ok.blockedKeyUsers).toEqual([])
     expect(ok.statuses.get(BOB)).toEqual({ status: 'verified' })
 
-    w.users.set(SELF, user(SELF, generateSigningKey()))
+    w.users.set(SELF, user(SELF, testSigningKey()))
     const bad = checked(await checkGrants(d, GROUP, MEMBERS))
     expect(bad.blockedKeyUsers).toEqual([SELF])
     expect(bad.statuses.get(BOB)?.status).toBe('unverified')
@@ -550,7 +551,7 @@ describe('checkGrants: successor claims (#161)', () => {
   // The creator designates EVE on 04-01 for 30 days; EVE claims on 05-01.
   function claimed() {
     const w = world()
-    const eveKey = generateSigningKey()
+    const eveKey = testSigningKey()
     w.users.set(EVE, user(EVE, eveKey))
     const dsk = `DESIGNATION#${CREATOR}#2026-04-01#00000000000000aa`
     const desig: DesignationRecord = {
@@ -677,7 +678,7 @@ describe('checkGrants: successor claims (#161)', () => {
 })
 
 describe('checkGrants when the caller rotated their keys (#62)', () => {
-  const newKey = generateSigningKey()
+  const newKey = testSigningKey()
   const members = [
     { userId: CREATOR, role: 'admin' },
     { userId: SELF, role: 'admin' },
@@ -822,7 +823,7 @@ describe('checkGrants when the caller rotated their keys (#62)', () => {
       ...w.users.get(SELF)!,
       supersededSigningKeys: [
         {
-          publicKey: b64(generateSigningKey().publicKey),
+          publicKey: b64(testSigningKey().publicKey),
           from: '2026-01-01T00:00:00Z',
           until: '2026-10-01T00:00:00Z',
         },

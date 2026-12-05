@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { generateSigningKey } from '@/lib/crypto/ed25519'
 import { makeKeyChange, rowId } from '@/lib/crypto/own-history.testkit'
 import type { UserDetail } from '@/lib/api/users'
 import { makeOwnKeyHistoryLoader, type OwnKeyHistoryApi } from './ownKeyHistory'
+import { testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
 
 function api(over: Partial<OwnKeyHistoryApi> = {}, listed = true) {
   const id = rowId('PIN#x', new Uint8Array(64))
@@ -41,7 +41,7 @@ describe('makeOwnKeyHistoryLoader', () => {
   it('is null when the chain does not end at the key the caller holds, and asks only once', async () => {
     const a = api()
     const load = makeOwnKeyHistoryLoader(ME, a)
-    const other = generateSigningKey().publicKey
+    const other = testSigningKey().publicKey
     expect(await load(other)).toBeNull()
     expect(await load(other)).toBeNull()
     expect(a.getUserDetail).toHaveBeenCalledTimes(1)
@@ -95,6 +95,6 @@ describe('OwnKeyHistoryLoader.failure', () => {
 
   it('says the history does not verify when the chain does not end at the key held', async () => {
     const load = makeOwnKeyHistoryLoader(ME, api())
-    expect(await load.failure(generateSigningKey().publicKey)).toMatch(/does not verify/)
+    expect(await load.failure(testSigningKey().publicKey)).toMatch(/does not verify/)
   })
 })

@@ -20,6 +20,10 @@ const recovered: TestUser = {
   username: original.username,
   password: randomBytes(18).toString('base64url'),
 }
+const rotated: TestUser = {
+  username: original.username,
+  password: randomBytes(18).toString('base64url'),
+}
 const groupName = `zz-account-${original.username.slice(-10)}`
 
 let context: BrowserContext
@@ -126,6 +130,36 @@ test('recovers the account with the recovery code and sets a new password', asyn
   await expect(page.getByRole('main').getByText(groupName)).toBeVisible()
 })
 
+test('rotates its keys, and the group it owns is still readable under the new ones', async () => {
+  // New composite signing and X-Wing wrapping keys (#402, #406): both rotation signatures are
+  // composite, and the private group's name only decrypts if the group key reached the new
+  // wrapping key. In-app navigation keeps the keys warm.
+  await spaNavigate(page, '/account/rotate-keys')
+  await expect(page.getByRole('heading', { name: 'Rotate your keys' })).toBeVisible()
+  await page.getByLabel('New password', { exact: true }).fill(rotated.password)
+  await page.getByLabel('Confirm new password').fill(rotated.password)
+  await page
+    .getByLabel('I understand this signs out my other devices and changes my fingerprint.')
+    .check()
+  await page.getByRole('button', { name: 'Rotate my keys' }).click()
+  const issued = await acknowledgeRecoveryCode(page)
+  expect(issued).not.toBe(recoveryCode)
+  recoveryCode = issued
+
+  await logOut(page)
+  await logIn(page, recovered)
+  await expect(page.getByText('Incorrect username or password.')).toBeVisible()
+  await logIn(page, rotated)
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  // The group the account owns still holds its key for the old wrapping key until the self re-key
+  // opens the handoff row (wrapped to the new X-Wing key before the rotation) and moves it on.
+  await spaNavigate(page, '/account/rotate-keys')
+  await page.getByRole('button', { name: 'Finish key changes' }).click()
+  await expect(page.getByRole('heading', { name: 'Key changes', exact: true })).toBeVisible()
+  await spaNavigate(page, '/')
+  await expect(page.getByRole('main').getByText(groupName)).toBeVisible()
+})
+
 test('deletes the account together with the group it alone owned', async () => {
   // In-app navigation keeps the keys warm; a page load would ask for the password first.
   await spaNavigate(page, '/account/delete')
@@ -141,6 +175,6 @@ test('deletes the account together with the group it alone owned', async () => {
   await expect(
     page.getByRole('link', { name: 'Log in' }).or(page.getByRole('heading', { name: 'Log in' })),
   ).toBeVisible()
-  await logIn(page, recovered)
+  await logIn(page, rotated)
   await expect(page.getByText('Incorrect username or password.')).toBeVisible()
 })

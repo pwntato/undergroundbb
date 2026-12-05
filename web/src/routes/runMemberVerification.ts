@@ -29,6 +29,8 @@ import type { SignVerificationResult } from '@/lib/crypto/worker-protocol'
 import type { OwnKeyHistory } from '@/lib/crypto/own-history'
 import { ownHistoryFor } from './ownHistory'
 import { isLiveKeysError } from './runListGroups'
+import { isValidCompositePublicKey } from '@/lib/crypto/composite'
+import { isValidXWingPublicKey } from '@/lib/crypto/xwing'
 
 export interface MemberVerification {
   /** The fingerprint of the keys the server serves for this member now; null if unreadable. */
@@ -56,7 +58,12 @@ export function servedFingerprint(user: UserProjection | undefined): string | nu
     return null
   }
   try {
-    return fingerprint(base64ToBytes(user.signingPublicKey), base64ToBytes(user.wrappingPublicKey))
+    const signing = base64ToBytes(user.signingPublicKey)
+    const wrapping = base64ToBytes(user.wrappingPublicKey)
+    // A key nothing could sign or wrap with gets no fingerprint to compare
+    // (#402, #406), only a right-sized one that is also valid.
+    if (!isValidCompositePublicKey(signing) || !isValidXWingPublicKey(wrapping)) return null
+    return fingerprint(signing, wrapping)
   } catch {
     return null
   }

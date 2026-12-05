@@ -122,7 +122,7 @@ func (h *Handler) claimDesignation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SuccessorClaimPayload(groupID, userID, req.DesignationSortKey, req.ClaimSortKey)
-	if !crypto.Verify(successor.SigningPublicKey, crypto.ContextSuccessorClaim, payload, sig) {
+	if !crypto.VerifyRecord(successor.SigningPublicKey, crypto.ContextSuccessorClaim, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}

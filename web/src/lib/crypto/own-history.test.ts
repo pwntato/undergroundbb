@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { generateSigningKey, sign, SigningContext } from './ed25519.js'
+import { sign, SigningContext } from './ed25519.js'
 import { evaluatePin, pinPayload, type PinRecord } from './pin.js'
 import {
   evaluateVerification,
@@ -19,16 +19,17 @@ import {
 } from './own-history.js'
 import { keysOnDay } from './grant-chain.js'
 import { makeKeyChange, rowId, wrapForEpoch } from './own-history.testkit.js'
+import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
 const b64 = bytesToBase64
-const wrap = new Uint8Array(32).fill(7)
+const wrap = fixedWrappingPublicKey(7)
 
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
-const k2 = generateSigningKey()
-const bobKey = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
+const k2 = testSigningKey()
+const bobKey = testSigningKey()
 
 function pinBy(signer: typeof k0, day: string): { pin: PinRecord; id: Uint8Array } {
   const payload = pinPayload(ME, BOB, signer.publicKey, wrap, [bobKey.publicKey], 0, day)
@@ -306,7 +307,7 @@ describe('evaluatePin with a superseded signer', () => {
   })
 
   it('is bad-signature when the signer is a key the history never held', () => {
-    const stranger = generateSigningKey()
+    const stranger = testSigningKey()
     const { pin, id } = pinBy(stranger, '2026-09-20')
     const a = makeKeyChange({
       userId: ME,
@@ -327,7 +328,7 @@ describe('evaluatePin with a superseded signer', () => {
 
   it('still verifies the signature itself (a listed row with a bad signature)', () => {
     const { pin, h } = history(true)
-    const broken = { ...pin, signingPublicKeys: [b64(generateSigningKey().publicKey)] }
+    const broken = { ...pin, signingPublicKeys: [b64(testSigningKey().publicKey)] }
     expect(evaluatePin({ ...base, pin: broken, pinnerHistory: h })).toBe('bad-signature')
   })
 
@@ -461,7 +462,7 @@ describe('buildOwnKeyHistory: wrapping keys (#62)', () => {
       to: k2,
       epoch: 2,
       day: '2026-10-10',
-      oldWrapping: new Uint8Array(32).fill(99),
+      oldWrapping: fixedWrappingPublicKey(99),
     })
     expect(
       buildOwnKeyHistory({

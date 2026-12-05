@@ -26,7 +26,8 @@
 // Pure and never throws.
 
 import { base64ToBytes } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import { SigningContext } from './ed25519.js'
+import { verifyRecord } from './halves.js'
 import { wrapRecordPayload } from './group.js'
 import { buildOwnKeyHistory, signingKeysOn, type WireKeyChange } from './own-history.js'
 
@@ -103,7 +104,7 @@ export function checkWrapRecord(input: {
     record.day,
   )
   return signingKeysOn(history, current, record.day).some((k) =>
-    verify(k, SigningContext.WrapRecord, payload, signature),
+    verifyRecord(k, SigningContext.WrapRecord, payload, signature),
   )
     ? isSelf
       ? { kind: 'self' }

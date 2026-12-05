@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519'
+import { SigningContext, sign, type SigningKey } from './ed25519'
 import { wrapRecordPayload } from './group'
 import { makeKeyChange } from './own-history.testkit'
 import { checkWrapRecord, type WireWrapRecord } from './wrap-record'
+import { testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ADMIN = 'b0000000-0000-4000-8000-000000000002'
@@ -11,8 +12,8 @@ const MEMBER = 'c0000000-0000-4000-8000-000000000003'
 const DAY = '2026-10-20'
 const b64 = bytesToBase64
 
-const k0 = generateSigningKey()
-const k1 = generateSigningKey()
+const k0 = testSigningKey()
+const k1 = testSigningKey()
 
 function recordBy(
   key: SigningKey,
@@ -95,7 +96,7 @@ describe('checkWrapRecord', () => {
   })
 
   it('is invalid when signed by a key that is not the wrapper’s', () => {
-    expect(check(recordBy(generateSigningKey()))).toEqual({ kind: 'invalid' })
+    expect(check(recordBy(testSigningKey()))).toEqual({ kind: 'invalid' })
   })
 
   it('is invalid when reason self comes from someone other than the member', () => {

@@ -25,6 +25,7 @@ import type {
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
 import * as ed25519 from '@/lib/crypto/ed25519'
+import { verifyRecord } from '@/lib/crypto/halves'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
 import { evaluatePin, servedSigningKeySet } from '@/lib/crypto/pin'
@@ -245,7 +246,7 @@ async function inspect(
     return { ok: false, kind: 'badSignature' }
   }
   const payload = joinRequestPayload(request.requestId, groupId, request.userId, edKey, xKey)
-  if (!ed25519.verify(edKey, ed25519.SigningContext.JoinRequest, payload, signature)) {
+  if (!verifyRecord(edKey, ed25519.SigningContext.JoinRequest, payload, signature)) {
     return { ok: false, kind: 'badSignature' }
   }
 

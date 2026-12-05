@@ -18,7 +18,7 @@ import type {
 } from '@/lib/api/groups'
 import type { UserDetail, UserProjection } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { generateSigningKey, sign, SigningContext, type SigningKey } from '@/lib/crypto/ed25519'
+import { sign, SigningContext } from '@/lib/crypto/ed25519'
 import type { AdmissionRecord } from '@/lib/crypto/admission'
 import type { GrantAnchor, GrantRecord } from '@/lib/crypto/grant-chain'
 import {
@@ -44,11 +44,16 @@ import { fingerprint } from '@/lib/crypto/fingerprint'
 import { CLOCK_SKEW_MESSAGE } from './replyState'
 import { approveFailureMessage, prepareApprove, runApprove, type ApproveDeps } from './runApprove'
 import { base64ToBytes } from '@/lib/crypto/base64'
+import {
+  fixedWrappingPublicKey,
+  testSigningKey,
+  type TestSigningKey as SigningKey,
+} from '@/lib/crypto/identity.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const GROUP = 'g0000000-0000-4000-8000-000000000009'
 const b64 = bytesToBase64
-const me = generateSigningKey()
+const me = testSigningKey()
 
 interface Person {
   readonly id: string
@@ -60,7 +65,7 @@ let counter = 0
 function person(): Person {
   counter++
   const id = `u${String(counter).padStart(7, '0')}-0000-4000-8000-000000000000`
-  return { id, signing: generateSigningKey(), wrapping: new Uint8Array(32).fill(counter % 250) }
+  return { id, signing: testSigningKey(), wrapping: fixedWrappingPublicKey(counter % 250) }
 }
 
 function served(p: Person): UserProjection {
@@ -255,7 +260,7 @@ const ROOT_REF = `GRANT#${ME}#${ROOT_DAY}#0000000000000001`
 function inviterPerson(): Person {
   counter++
   const id = `f${String(counter).padStart(7, '0')}-0000-4000-8000-000000000000`
-  return { id, signing: generateSigningKey(), wrapping: new Uint8Array(32).fill(counter % 250) }
+  return { id, signing: testSigningKey(), wrapping: fixedWrappingPublicKey(counter % 250) }
 }
 
 /** An admission of `p` signed by `inviter` under `ref` and `day`, as the server stores one. */
@@ -396,7 +401,7 @@ class Fake {
 
   constructor() {
     this.members.set(ME, {
-      person: { id: ME, signing: me, wrapping: new Uint8Array(32) },
+      person: { id: ME, signing: me, wrapping: fixedWrappingPublicKey(0) },
       role: 'admin',
       generation: 1,
     })
@@ -510,7 +515,7 @@ class Fake {
       userId: ME,
       username: ME,
       signingPublicKey: b64(to.publicKey),
-      wrappingPublicKey: b64(new Uint8Array(32)),
+      wrappingPublicKey: b64(fixedWrappingPublicKey(0)),
       supersededSigningKeys: [
         { publicKey: b64(me.publicKey), from: '2026-01-01T00:00:00Z', until: `${day}T00:00:00Z` },
       ],
@@ -900,7 +905,7 @@ describe('runRotation', () => {
       const ok = f.add(person())
       const swapped = person()
       // pinned wrapping key differs from what the server now serves
-      f.add(swapped, 'member', 0, pinFor(swapped, new Uint8Array(32).fill(250)))
+      f.add(swapped, 'member', 0, pinFor(swapped, fixedWrappingPublicKey(250)))
 
       const out = await runRotation(f.deps(), GROUP)
 
@@ -924,7 +929,7 @@ describe('runRotation', () => {
       const ok = f.add(person())
       const swapped = person()
       // pinned at epoch 1 with a different wrapping key; the server serves epoch 0
-      f.add(swapped, 'member', 0, pinFor(swapped, new Uint8Array(32).fill(250), 1))
+      f.add(swapped, 'member', 0, pinFor(swapped, fixedWrappingPublicKey(250), 1))
 
       const out = await runRotation(f.deps(), GROUP)
 
@@ -942,10 +947,10 @@ describe('runRotation', () => {
       f.onRewrap[0] = () => {
         f.members.delete(leaver.id) // forces member_changed on the batch
         // the server now serves a different wrapping key for x
-        f.members.get(x.id)!.person = { ...x, wrapping: new Uint8Array(32).fill(251) }
+        f.members.get(x.id)!.person = { ...x, wrapping: fixedWrappingPublicKey(251) }
         // An admission for the new key too, so this reaches the PIN check
         // (a substituted key with no admission is refused earlier, below).
-        f.admissions.set(x.id, admissionOf(x, { keys: { x: new Uint8Array(32).fill(251) } }))
+        f.admissions.set(x.id, admissionOf(x, { keys: { x: fixedWrappingPublicKey(251) } }))
       }
       const out = await runRotation(f.deps(), GROUP)
       expect(out).toEqual({ status: 'blocked', blocked: [x.id], changed: [x.id], rewrapped: 0 })
@@ -1102,7 +1107,7 @@ describe('runRotation', () => {
     it('stops when the other admin who signed a removal serves keys that do not match the pin', async () => {
       const f = new Fake()
       const eve = f.add(person(), 'admin')
-      f.pins.set(eve.id, pinFor({ ...eve, signing: generateSigningKey() }))
+      f.pins.set(eve.id, pinFor({ ...eve, signing: testSigningKey() }))
       f.links = [removalLink(0, { remover: eve.id, signer: eve.signing })]
       const out = await runRotation(f.deps(), GROUP)
       expect(out.status).toBe('incomplete')
@@ -1113,7 +1118,7 @@ describe('runRotation', () => {
     it('stops when the other admin who signed a removal serves a rollback of the pinned keys', async () => {
       const f = new Fake()
       const eve = f.add(person(), 'admin')
-      f.pins.set(eve.id, pinFor({ ...eve, signing: generateSigningKey() }, undefined, 1))
+      f.pins.set(eve.id, pinFor({ ...eve, signing: testSigningKey() }, undefined, 1))
       f.links = [removalLink(0, { remover: eve.id, signer: eve.signing })]
       const out = await runRotation(f.deps(), GROUP)
       expect(out.status).toBe('incomplete')
@@ -1130,7 +1135,7 @@ describe('runRotation', () => {
       ],
       [
         'a link is signed by another key',
-        (f) => (f.links = [removalLink(0, { signer: generateSigningKey() })]),
+        (f) => (f.links = [removalLink(0, { signer: testSigningKey() })]),
         'does not verify',
       ],
       [
@@ -1214,7 +1219,7 @@ describe('runRotation', () => {
     it('refuses an admission the server forged (signed by a key that is not the inviter)', async () => {
       const f = new Fake()
       const fake = person()
-      f.add(fake, 'member', 0, null, admissionOf(fake, { key: generateSigningKey() }))
+      f.add(fake, 'member', 0, null, admissionOf(fake, { key: testSigningKey() }))
       const out = await runRotation(f.deps(), GROUP)
       expect(out).toMatchObject({ status: 'blocked', unadmitted: [fake.id] })
       expect(f.cryptoRecipients).toEqual([])
@@ -1225,7 +1230,7 @@ describe('runRotation', () => {
       const p = person()
       // Admitted with the real key; the server now serves another.
       f.add(p, 'member', 0, null, admissionOf(p))
-      f.members.get(p.id)!.person = { ...p, wrapping: new Uint8Array(32).fill(200) }
+      f.members.get(p.id)!.person = { ...p, wrapping: fixedWrappingPublicKey(200) }
       const out = await runRotation(f.deps(), GROUP)
       expect(out).toMatchObject({ status: 'blocked', unadmitted: [p.id] })
       expect(f.cryptoRecipients).toEqual([])
@@ -1331,7 +1336,7 @@ describe('runRotation', () => {
         (f: Fake) => {
           f.anchorPin = {
             creatorUserId: ME,
-            creatorSigningPublicKey: b64(generateSigningKey().publicKey),
+            creatorSigningPublicKey: b64(testSigningKey().publicKey),
           }
         },
         /anchor changed/,
@@ -1377,8 +1382,8 @@ describe('runRotation', () => {
     function rotated(f: Fake, p: Person, o: { day?: string; chainTo?: SigningKey } = {}): Person {
       const next: Person = {
         id: p.id,
-        signing: generateSigningKey(),
-        wrapping: new Uint8Array(32).fill(201),
+        signing: testSigningKey(),
+        wrapping: fixedWrappingPublicKey(201),
       }
       const kc = makeKeyChange({
         userId: p.id,
@@ -1445,7 +1450,7 @@ describe('runRotation', () => {
     it('does not count it when the chain ends at a key the server does not serve', async () => {
       const f = new Fake()
       const p = f.add(person())
-      rotated(f, p, { chainTo: generateSigningKey() })
+      rotated(f, p, { chainTo: testSigningKey() })
       const out = await runRotation(f.deps(), GROUP)
       expect(out).toMatchObject({ status: 'blocked', unadmitted: [p.id] })
     })
@@ -1594,7 +1599,7 @@ describe('runRotation', () => {
     })
 
     it.each([
-      ['another signer', (f: Fake, r: Person) => resumedBy(f, r, { signer: generateSigningKey() })],
+      ['another signer', (f: Fake, r: Person) => resumedBy(f, r, { signer: testSigningKey() })],
       ['another subject', (f: Fake, r: Person) => resumedBy(f, r, { signedFor: { removed: 'x' } })],
       [
         'another generation',
@@ -1615,7 +1620,7 @@ describe('runRotation', () => {
       const removed = f.add(person())
       const starter = resumedBy(f, removed)
       // The server now serves different keys for the starter than the pin records.
-      f.pins.set(starter.id, pinFor({ ...starter, signing: generateSigningKey() }))
+      f.pins.set(starter.id, pinFor({ ...starter, signing: testSigningKey() }))
       const out = await runRotation(f.deps(), GROUP)
       expect(out.status).toBe('incomplete')
       expect(JSON.stringify(out)).toContain('do not match your pin')
@@ -1691,8 +1696,8 @@ describe('runRotation', () => {
         const leaver = leftBehind(f, 'admission')
         const next: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(202),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(202),
         }
         f.outsiders.set(leaver.id, next)
         f.superseded.set(leaver.id, leaver.signing.publicKey)
@@ -1717,8 +1722,8 @@ describe('runRotation', () => {
         const leaver = leftBehind(f, 'admission')
         const next: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(202),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(202),
         }
         f.outsiders.set(leaver.id, next)
         f.superseded.set(leaver.id, leaver.signing.publicKey)
@@ -1747,13 +1752,13 @@ describe('runRotation', () => {
         const leaver = leftBehind(f, 'admission')
         const mid: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(202),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(202),
         }
         const next: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(203),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(203),
         }
         f.outsiders.set(leaver.id, next)
         f.superseded.set(leaver.id, leaver.signing.publicKey)
@@ -1791,8 +1796,8 @@ describe('runRotation', () => {
         const leaver = leftBehind(f, 'admission')
         const next: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(202),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(202),
         }
         f.outsiders.set(leaver.id, next)
         f.superseded.set(leaver.id, leaver.signing.publicKey)
@@ -1809,7 +1814,7 @@ describe('runRotation', () => {
         ])
         f.marker = startMarker(2, {
           startedBy: leaver.id,
-          signer: generateSigningKey(),
+          signer: testSigningKey(),
           removed: leaver.id,
         })
         expect((await runRotation(f.deps(), GROUP)).status).toBe('incomplete')
@@ -1819,7 +1824,7 @@ describe('runRotation', () => {
       it("stops with the reason when a rotated leaver's chain cannot be read", async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'admission')
-        f.outsiders.set(leaver.id, { ...leaver, wrapping: new Uint8Array(32).fill(202) })
+        f.outsiders.set(leaver.id, { ...leaver, wrapping: fixedWrappingPublicKey(202) })
         f.detailError = new Error('boom')
         const out = await runRotation(f.deps(), GROUP)
         expect(out).toMatchObject({ status: 'incomplete', reason: expect.stringMatching(/boom/) })
@@ -1831,8 +1836,8 @@ describe('runRotation', () => {
         const leaver = leftBehind(f, 'admission')
         const next: Person = {
           id: leaver.id,
-          signing: generateSigningKey(),
-          wrapping: new Uint8Array(32).fill(202),
+          signing: testSigningKey(),
+          wrapping: fixedWrappingPublicKey(202),
         }
         f.outsiders.set(leaver.id, next)
         f.superseded.set(leaver.id, leaver.signing.publicKey)
@@ -1843,7 +1848,7 @@ describe('runRotation', () => {
       it('takes nothing over for a forged leave: an unpinned member, a key the server made up', async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'none')
-        const forged = { ...leaver, signing: generateSigningKey() }
+        const forged = { ...leaver, signing: testSigningKey() }
         f.outsiders.set(leaver.id, forged)
         f.marker = startMarker(2, {
           startedBy: leaver.id,
@@ -1871,7 +1876,7 @@ describe('runRotation', () => {
       it('takes nothing over when the admission is for other keys than the ones served now', async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'none')
-        const forged = { ...leaver, signing: generateSigningKey() }
+        const forged = { ...leaver, signing: testSigningKey() }
         f.outsiders.set(leaver.id, forged)
         f.admissions.set(leaver.id, admissionOf(leaver)) // admits the REAL key
         f.marker = startMarker(2, {
@@ -1886,7 +1891,7 @@ describe('runRotation', () => {
       it("takes nothing over when a fabricated 'superseded' key signed it and the real key keeps the admission valid", async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'admission') // admits the leaver's REAL key
-        const fabricated = generateSigningKey()
+        const fabricated = testSigningKey()
         f.fabricatedSuperseded.set(leaver.id, fabricated)
         f.marker = startMarker(2, {
           startedBy: leaver.id,
@@ -1904,7 +1909,7 @@ describe('runRotation', () => {
       it("takes nothing over when a fabricated 'superseded' key signed it for the creator", async () => {
         const f = new Fake()
         const { creator } = f.promoted()
-        const fabricated = generateSigningKey()
+        const fabricated = testSigningKey()
         f.members.delete(creator.id)
         f.pins.delete(creator.id)
         f.outsiders.set(creator.id, creator)
@@ -2027,11 +2032,11 @@ describe('runRotation', () => {
       it('takes nothing over when the server fabricates the key AND an admission for it, not signed by the inviter', async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'none')
-        const forged = { ...leaver, signing: generateSigningKey() }
+        const forged = { ...leaver, signing: testSigningKey() }
         f.outsiders.set(leaver.id, forged)
         // The record names the forged key, signed by a key that is nobody's
         // inviter: only the admission's own verification can refuse it.
-        f.admissions.set(leaver.id, admissionOf(forged, { key: generateSigningKey() }))
+        f.admissions.set(leaver.id, admissionOf(forged, { key: testSigningKey() }))
         f.marker = startMarker(2, {
           startedBy: leaver.id,
           signer: forged.signing,
@@ -2081,7 +2086,7 @@ describe('runRotation', () => {
 
         const forged = new Fake()
         const c2 = forged.promoted()
-        const fakeKey = generateSigningKey()
+        const fakeKey = testSigningKey()
         forged.members.delete(c2.creator.id)
         forged.pins.delete(c2.creator.id)
         forged.outsiders.set(c2.creator.id, { ...c2.creator, signing: fakeKey })
@@ -2152,7 +2157,7 @@ describe('runRotation', () => {
       // Signed by someone other than the leaver it names as starter.
       f.marker = startMarker(2, {
         startedBy: leaver.id,
-        signer: generateSigningKey(),
+        signer: testSigningKey(),
         removed: leaver.id,
       })
       const out = await runRotation(f.deps(), GROUP)
@@ -2427,7 +2432,7 @@ describe('re-admitting a member', () => {
   /** A member whose stored admission was signed by a key nobody can match: it never verifies. */
   function unadmitted(f: Fake, pin: PinRecord | null | 'auto' = 'auto'): Person {
     const x = person()
-    f.add(x, 'member', 0, pin, admissionOf(x, { key: generateSigningKey() }))
+    f.add(x, 'member', 0, pin, admissionOf(x, { key: testSigningKey() }))
     return x
   }
 
@@ -2436,7 +2441,7 @@ describe('re-admitting a member', () => {
   it('checks the pin the caller signed under the key they have since rotated away from', async () => {
     const f = new Fake()
     const x = unadmitted(f)
-    f.rotateCaller(generateSigningKey())
+    f.rotateCaller(testSigningKey())
     const { deps } = readmitDeps(f)
     expect(await prepareReadmit(deps, GROUP, x.id)).toEqual({ ok: true, fingerprint: printOf(x) })
     f.ownHistory = undefined
@@ -2484,8 +2489,8 @@ describe('re-admitting a member', () => {
     const p = f.add(person())
     const next: Person = {
       id: p.id,
-      signing: generateSigningKey(),
-      wrapping: new Uint8Array(32).fill(201),
+      signing: testSigningKey(),
+      wrapping: fixedWrappingPublicKey(201),
     }
     f.members.get(p.id)!.person = next
     f.superseded.set(p.id, p.signing.publicKey)
@@ -2515,7 +2520,7 @@ describe('re-admitting a member', () => {
   it('reports a failed chain read instead of offering Re-admit', async () => {
     const f = new Fake()
     const p = f.add(person())
-    const next = { ...p, wrapping: new Uint8Array(32).fill(201) }
+    const next = { ...p, wrapping: fixedWrappingPublicKey(201) }
     f.members.get(p.id)!.person = next
     f.pins.set(p.id, pinFor(next))
     f.detailError = new Error('boom')
@@ -2612,7 +2617,7 @@ describe('re-admitting a member', () => {
       const f = new Fake()
       const x = unadmitted(f, pinFor({ ...person(), id: 'ignored' } as Person))
       // A valid pin of a different key set for x.
-      f.pins.set(x.id, pinFor(x, new Uint8Array(32).fill(251)))
+      f.pins.set(x.id, pinFor(x, fixedWrappingPublicKey(251)))
       const { deps, calls } = readmitDeps(f)
       expect(await prepareReadmit(deps, GROUP, x.id)).toEqual({ ok: false, kind: 'pinMismatch' })
       expect(await runReadmit(deps, GROUP, x.id, printOf(x))).toEqual({
@@ -2627,7 +2632,7 @@ describe('re-admitting a member', () => {
       const f = new Fake()
       const x = unadmitted(f, pinFor({ ...person(), id: 'ignored' } as Person))
       // Pinned at epoch 1 with a different wrapping key; the server serves epoch 0.
-      f.pins.set(x.id, pinFor(x, new Uint8Array(32).fill(251), 1))
+      f.pins.set(x.id, pinFor(x, fixedWrappingPublicKey(251), 1))
       const { deps, calls } = readmitDeps(f)
       expect(await prepareReadmit(deps, GROUP, x.id)).toEqual({ ok: false, kind: 'pinMismatch' })
       expect(await runReadmit(deps, GROUP, x.id, printOf(x))).toEqual({
@@ -2660,7 +2665,7 @@ describe('re-admitting a member', () => {
       expect(prepared).toEqual({ ok: true, fingerprint: printOf(x) })
       // The server now serves a different wrapping key for x.
       f.members.set(x.id, {
-        person: { ...x, wrapping: new Uint8Array(32).fill(250) },
+        person: { ...x, wrapping: fixedWrappingPublicKey(250) },
         role: 'member',
         generation: 0,
       })
@@ -2987,7 +2992,7 @@ describe('a self re-key rotation (#62)', () => {
     ],
     [
       'an approval signed by another key',
-      () => rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED, signer: generateSigningKey() }),
+      () => rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED, signer: testSigningKey() }),
       'does not verify',
     ],
     [
@@ -3007,7 +3012,7 @@ describe('a self re-key rotation (#62)', () => {
     ],
     [
       'signed by another key',
-      () => rekeyMarker(1, { signer: generateSigningKey() }),
+      () => rekeyMarker(1, { signer: testSigningKey() }),
       'does not verify',
     ],
     [
@@ -3088,7 +3093,7 @@ describe('a self re-key rotation (#62)', () => {
     const stops: [string, () => KeychainLink, string][] = [
       [
         'an approval forged',
-        () => rekeyLink(0, { reason: 'approval', rekeyed: REMOVED, signer: generateSigningKey() }),
+        () => rekeyLink(0, { reason: 'approval', rekeyed: REMOVED, signer: testSigningKey() }),
         'does not verify',
       ],
       [
@@ -3116,7 +3121,7 @@ describe('a self re-key rotation (#62)', () => {
         () => rekeyLink(0, { reason: 'other', rekeyed: REMOVED }),
         'cannot check',
       ],
-      ['forged', () => rekeyLink(0, { signer: generateSigningKey() }), 'does not verify'],
+      ['forged', () => rekeyLink(0, { signer: testSigningKey() }), 'does not verify'],
       ['blanked', () => rekeyLink(0, { unsigned: true }), 'without a signed record'],
       [
         'stripped of its signature',
@@ -3157,7 +3162,7 @@ describe('a self re-key rotation (#62)', () => {
 })
 
 describe('a rotation job by an admin whose own keys rotated (#62)', () => {
-  const newMe = generateSigningKey()
+  const newMe = testSigningKey()
 
   function world(): { f: Fake; m: Person } {
     const f = new Fake()
@@ -3223,7 +3228,7 @@ describe('a rotation job by an admin whose own keys rotated (#62)', () => {
 
   it('wraps to nobody when the history cannot be built (a chain that ends at another key)', async () => {
     const { f, m } = world()
-    f.rotateCaller(newMe, { chainTo: generateSigningKey() })
+    f.rotateCaller(newMe, { chainTo: testSigningKey() })
     expect(f.ownHistory).toBeNull()
     const out = await runRotation(f.deps(), GROUP)
     expect(out.status).toBe('incomplete')
@@ -3237,7 +3242,7 @@ describe('a rotation job by an admin whose own keys rotated (#62)', () => {
       ...f.servedCaller!,
       supersededSigningKeys: [
         ...f.servedCaller!.supersededSigningKeys,
-        { publicKey: b64(generateSigningKey().publicKey), from: '2026-01-01', until: '2026-02-01' },
+        { publicKey: b64(testSigningKey().publicKey), from: '2026-01-01', until: '2026-02-01' },
       ],
     }
     const out = await runRotation(f.deps(), GROUP)
@@ -3591,7 +3596,7 @@ describe('approving a dormant member (#62)', () => {
     it('blocks on other keys at the served epoch or a rollback, before showing a fingerprint or writing', async () => {
       for (const epoch of [1, 2]) {
         const { f, x } = setup({ memberGeneration: 0 })
-        f.pins.set(x.id, pinFor(x, new Uint8Array(32).fill(251), epoch))
+        f.pins.set(x.id, pinFor(x, fixedWrappingPublicKey(251), epoch))
         const { deps, calls } = approveDeps(f)
         expect(await prepareApprove(deps, GROUP, x.id)).toEqual({ ok: false, kind: 'pinMismatch' })
         expect(await runApprove(deps, GROUP, x.id, printOf(x))).toEqual({
@@ -3604,7 +3609,7 @@ describe('approving a dormant member (#62)', () => {
 
     it('says a member changed keys since the pin, which is not a tampering warning', async () => {
       const { f, x } = setup({ memberGeneration: 0 })
-      f.pins.set(x.id, pinFor(x, new Uint8Array(32).fill(251), 0))
+      f.pins.set(x.id, pinFor(x, fixedWrappingPublicKey(251), 0))
       const { deps, calls } = approveDeps(f)
       expect(await prepareApprove(deps, GROUP, x.id)).toEqual({ ok: false, kind: 'keysRotated' })
       expect(await runApprove(deps, GROUP, x.id, printOf(x))).toEqual({
@@ -3617,7 +3622,7 @@ describe('approving a dormant member (#62)', () => {
 
     it('does not call a pin with a bad signature a key change, whatever its epoch', async () => {
       const { f, x } = setup({ memberGeneration: 0 })
-      const pin = pinFor(x, new Uint8Array(32).fill(251), 0)
+      const pin = pinFor(x, fixedWrappingPublicKey(251), 0)
       f.pins.set(x.id, { ...pin, signature: b64(new Uint8Array(64).fill(7)) })
       const { deps, calls } = approveDeps(f)
       expect(await prepareApprove(deps, GROUP, x.id)).toEqual({ ok: false, kind: 'pinMismatch' })

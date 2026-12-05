@@ -5,7 +5,7 @@ import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireLivePost, WirePost } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
 import { signedPayload } from '@/lib/crypto/payload'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedPost } from '@/lib/crypto/worker-protocol'
@@ -16,14 +16,15 @@ import {
   type LoadPostDeps,
   type PostView,
 } from './runListPosts'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ME = 'b0000000-0000-4000-8000-000000000002'
 const ALICE = 'c0000000-0000-4000-8000-000000000003'
 const b64 = bytesToBase64
-const me = generateSigningKey()
-const aliceKey = generateSigningKey()
-const WRAP = new Uint8Array(32).fill(5)
+const me = testSigningKey()
+const aliceKey = testSigningKey()
+const WRAP = fixedWrappingPublicKey(5)
 
 const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
 const DETAIL = {

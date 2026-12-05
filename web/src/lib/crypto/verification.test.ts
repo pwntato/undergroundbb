@@ -5,23 +5,24 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from './ed25519.js'
+import { SigningContext, sign, type SigningKey } from './ed25519.js'
 import { fingerprint } from './fingerprint.js'
 import {
   evaluateVerification,
   verificationPayload,
   type VerificationRecord,
 } from './verification.js'
+import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
 const CAROL = 'c0000000-0000-4000-8000-000000000003'
 const DAY = '2026-10-21'
 
-const me = generateSigningKey()
-const bob = generateSigningKey()
-const wrapA = new Uint8Array(32).fill(7)
-const wrapB = new Uint8Array(32).fill(9)
+const me = testSigningKey()
+const bob = testSigningKey()
+const wrapA = fixedWrappingPublicKey(7)
+const wrapB = fixedWrappingPublicKey(9)
 const bobFp = fingerprint(bob.publicKey, wrapA)
 
 function makeRecord(
@@ -79,9 +80,7 @@ describe('evaluateVerification', () => {
 
   it('a valid record is changed when the served keys now give another fingerprint', () => {
     expect(evaluate(makeRecord(), fingerprint(bob.publicKey, wrapB))).toBe('changed')
-    expect(evaluate(makeRecord(), fingerprint(generateSigningKey().publicKey, wrapA))).toBe(
-      'changed',
-    )
+    expect(evaluate(makeRecord(), fingerprint(testSigningKey().publicKey, wrapA))).toBe('changed')
   })
 
   it('a valid record is changed, not verified, when the served fingerprint cannot be computed', () => {
@@ -89,16 +88,16 @@ describe('evaluateVerification', () => {
   })
 
   it('a record signed by another key is bad-signature, never none', () => {
-    expect(evaluate(makeRecord({ signer: generateSigningKey() }))).toBe('bad-signature')
+    expect(evaluate(makeRecord({ signer: testSigningKey() }))).toBe('bad-signature')
   })
 
   it('a record whose recorded signer is not my current key is bad-signature even if it verifies under that key', () => {
-    const other = generateSigningKey()
+    const other = testSigningKey()
     expect(evaluate(makeRecord({ signer: other }))).toBe('bad-signature')
   })
 
   it('a record claiming my key but signed by another is bad-signature', () => {
-    expect(evaluate(makeRecord({ signer: generateSigningKey(), recordedSigner: me }))).toBe(
+    expect(evaluate(makeRecord({ signer: testSigningKey(), recordedSigner: me }))).toBe(
       'bad-signature',
     )
   })

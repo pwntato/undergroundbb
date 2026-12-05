@@ -29,8 +29,8 @@ keys, and the metadata it needs to route requests — nothing else.
 
 ## How it works, briefly
 
-Your password derives a key via Argon2id. That key unwraps your Ed25519 signing key and X25519
-wrapping key, which live encrypted on the server and are useless without your password. Groups have
+Your password derives a key via Argon2id. That key unwraps your signing key (Ed25519 and ML-DSA-65
+together) and wrapping key (X-Wing: ML-KEM-768 and X25519), which live encrypted on the server and are useless without your password. Groups have
 a symmetric key wrapped to each member's public key; it encrypts everything posted in that group,
 and in a Rotating group, removing a member mints a new one (an Open group, which a public group
 always is, does not: see [removing a member](docs/GROUP_ADMIN_GUIDE.md#remove-a-member)). Inviting
@@ -71,7 +71,7 @@ before you trust this with anything serious.
 | Edge | CloudFront + AWS WAF (optional, [about $7 a month](docs/SELF_HOSTING.md#what-it-costs)) |
 | Backend | Go on AWS Lambda (Function URL) |
 | Storage | DynamoDB, single table |
-| Crypto | Argon2id (WASM), AES-256-GCM, Ed25519, X25519 |
+| Crypto | Argon2id (WASM), AES-256-GCM, Ed25519 + ML-DSA-65, X-Wing (ML-KEM-768 + X25519) |
 | IaC | Terraform, `prod` workspace |
 | CI/CD | GitHub Actions with OIDC |
 

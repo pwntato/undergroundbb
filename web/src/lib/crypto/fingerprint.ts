@@ -3,15 +3,17 @@
 // "fingerprint" section).
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { PUBLIC_KEY_SIZE as ED25519_PUBLIC_KEY_SIZE } from './ed25519.js'
-import { KEY_LEN as X25519_KEY_SIZE } from './x25519.js'
+import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
+import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
 
 /**
  * Domain-separation prefix folded into every fingerprint, so a fingerprint
  * can never collide with a hash computed for any other purpose over the
- * same two public keys. Must match Go's fingerprintDomain exactly.
+ * same two public keys. Must match Go's fingerprintDomain exactly. v2 covers
+ * the composite signing key and the X-Wing wrapping key (#406, #402); v1
+ * covered the bare Ed25519 and X25519 keys.
  */
-const FINGERPRINT_DOMAIN = 'underground-bb:fingerprint:v1'
+const FINGERPRINT_DOMAIN = 'underground-bb:fingerprint:v2'
 
 /** Displayed length of a fingerprint: 60 decimal digits, per docs/DESIGN.md. */
 const FINGERPRINT_DIGITS = 60
@@ -19,18 +21,20 @@ const FINGERPRINT_DIGITS = 60
 /**
  * Computes a user's fingerprint per docs/DESIGN.md: SHA-256 over a
  * domain-separation prefix followed by both of the user's current public
- * keys in a fixed order (Ed25519 signing key, then X25519 wrapping key),
- * displayed as 60 decimal digits in twelve groups of five.
+ * keys in a fixed order (composite Ed25519 + ML-DSA-65 signing key, then
+ * X-Wing wrapping key), each in full, displayed as 60 decimal digits in
+ * twelve groups of five. Covering only the classical halves would let an
+ * operator swap a post-quantum half while a comparison still passed.
  *
- * Only current keys are covered — a superseded Ed25519 key from a prior
+ * Only current keys are covered — a superseded signing key from a prior
  * rotation is never included, so rotating does not change a fingerprint a
  * counterparty already verified.
  */
 export function fingerprint(signingPub: Uint8Array, wrappingPub: Uint8Array): string {
-  if (signingPub.length !== ED25519_PUBLIC_KEY_SIZE) {
+  if (signingPub.length !== COMPOSITE_PUBLIC_KEY_SIZE) {
     throw new Error('crypto: invalid public key')
   }
-  if (wrappingPub.length !== X25519_KEY_SIZE) {
+  if (wrappingPub.length !== XWING_PUBLIC_KEY_SIZE) {
     throw new Error('crypto: invalid public key')
   }
 

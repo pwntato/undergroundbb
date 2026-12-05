@@ -145,10 +145,10 @@ type credentialWrapVector struct {
 // credential-wrap AAD before it, had no code pinning its format before #33
 // needed one.
 type keyBundleVector struct {
-	Name               string `json:"name"`
-	SigningSeedHex     string `json:"signing_seed_hex"`
-	WrappingPrivKeyHex string `json:"wrapping_private_key_hex"`
-	EncodedHex         string `json:"encoded_hex"`
+	Name            string `json:"name"`
+	SigningSeedHex  string `json:"signing_seed_hex"`
+	WrappingSeedHex string `json:"wrapping_seed_hex"`
+	EncodedHex      string `json:"encoded_hex"`
 }
 
 // trustAnchorVector proves TrustAnchorPayload's exact encoding -- issue #34,
@@ -837,28 +837,22 @@ func main() {
 		}
 	}
 
-	// --- Key bundle encoding (#33) ---
-	// Fixed 32-byte fields chosen from fixedEd25519Key/fixedX25519Key rather
-	// than fixedSeed directly, so this vector proves the SAME encoding a real
-	// client would produce from real keys, not just that some 32 bytes
-	// round-trip through the length-prefixed framing.
+	// --- Key bundle encoding (#33; version 2, #402/#406) ---
+	// The composite signing seed and the X-Wing wrapping seed.
 	{
-		_, signingPriv := fixedEd25519Key("keybundle-signing-1")
-		wrappingPriv := fixedX25519Key("keybundle-wrapping-1")
-
 		bundle := crypto.KeyBundle{
-			SigningSeed:        signingPriv.Seed(),
-			WrappingPrivateKey: wrappingPriv.Bytes(),
+			SigningSeed:  fixedSeed("keybundle-v2-signing-1"),
+			WrappingSeed: fixedSeed("keybundle-v2-wrapping-1"),
 		}
 		encoded, err := crypto.EncodeKeyBundle(bundle)
 		if err != nil {
 			panic(err)
 		}
 		out.KeyBundle = append(out.KeyBundle, keyBundleVector{
-			Name:               "basic",
-			SigningSeedHex:     hex.EncodeToString(bundle.SigningSeed),
-			WrappingPrivKeyHex: hex.EncodeToString(bundle.WrappingPrivateKey),
-			EncodedHex:         hex.EncodeToString(encoded),
+			Name:            "basic",
+			SigningSeedHex:  hex.EncodeToString(bundle.SigningSeed),
+			WrappingSeedHex: hex.EncodeToString(bundle.WrappingSeed),
+			EncodedHex:      hex.EncodeToString(encoded),
 		})
 	}
 
@@ -885,18 +879,24 @@ func main() {
 		})
 	}
 
-	// --- Fingerprint ---
+	// --- Fingerprint (v2: composite signing key + X-Wing wrapping key) ---
 	{
-		signingPub, _ := fixedEd25519Key("fingerprint-signing-1")
-		wrappingPriv := fixedX25519Key("fingerprint-wrapping-1")
-		fp, err := crypto.Fingerprint(signingPub, wrappingPriv.PublicKey().Bytes())
+		sign, err := crypto.CompositeSigningKeyFromSeed(fixedSeed("fingerprint-v2-signing-1"))
+		if err != nil {
+			panic(err)
+		}
+		wrap, err := crypto.XWingKeyFromSeed(fixedSeed("fingerprint-v2-wrapping-1"))
+		if err != nil {
+			panic(err)
+		}
+		fp, err := crypto.Fingerprint(sign.PublicKey, wrap.PublicKey)
 		if err != nil {
 			panic(err)
 		}
 		out.Fingerprint = append(out.Fingerprint, fingerprintVector{
 			Name:           "basic",
-			SigningPubHex:  hex.EncodeToString(signingPub),
-			WrappingPubHex: hex.EncodeToString(wrappingPriv.PublicKey().Bytes()),
+			SigningPubHex:  hex.EncodeToString(sign.PublicKey),
+			WrappingPubHex: hex.EncodeToString(wrap.PublicKey),
 			Fingerprint:    fp,
 		})
 	}
@@ -976,9 +976,19 @@ func main() {
 			{"first_user", "verification-target-1", "verified-uuid-1"},
 			{"second_user", "verification-target-2", "verified-uuid-2"},
 		} {
-			targetSign, _ := fixedEd25519Key(tc.seed)
-			targetWrap := sha256.Sum256([]byte(tc.seed + "-wrapping"))
-			fp, err := crypto.Fingerprint(targetSign, targetWrap[:])
+			// The verified user's keys are composite + X-Wing (#402/#406), so
+			// the fingerprint is a real v2 one. The verifier still signs with
+			// Ed25519 until #407.
+			targetSignKey, err := crypto.CompositeSigningKeyFromSeed(fixedSeed(tc.seed))
+			if err != nil {
+				panic(err)
+			}
+			targetWrapKey, err := crypto.XWingKeyFromSeed(fixedSeed(tc.seed + "-wrapping"))
+			if err != nil {
+				panic(err)
+			}
+			targetSign, targetWrap := targetSignKey.PublicKey, targetWrapKey.PublicKey
+			fp, err := crypto.Fingerprint(targetSign, targetWrap)
 			if err != nil {
 				panic(err)
 			}
@@ -994,7 +1004,7 @@ func main() {
 				VerifierUUID:    "verifier-uuid-1",
 				VerifiedUUID:    tc.verified,
 				VerifiedSignHex: hex.EncodeToString(targetSign),
-				VerifiedWrapHex: hex.EncodeToString(targetWrap[:]),
+				VerifiedWrapHex: hex.EncodeToString(targetWrap),
 				Fingerprint:     fp,
 				SignedDay:       "2026-10-21",
 				PayloadHex:      hex.EncodeToString(payload),

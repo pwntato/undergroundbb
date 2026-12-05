@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireComment, WireLiveComment, WireReaction } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, generateSigningKey, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
 import { signedPayload } from '@/lib/crypto/payload'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedComment, OpenedReaction } from '@/lib/crypto/worker-protocol'
@@ -15,15 +15,16 @@ import {
   type LoadThreadDeps,
 } from './runLoadThread'
 import { makeAuthorResolver } from './runListPosts'
+import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const POST_ID = `${GROUP}#2026-10-28#00112233445566ff`
 const ME = 'b0000000-0000-4000-8000-000000000002'
 const ALICE = 'c0000000-0000-4000-8000-000000000003'
 const b64 = bytesToBase64
-const me = generateSigningKey()
-const aliceKey = generateSigningKey()
-const WRAP = new Uint8Array(32).fill(5)
+const me = testSigningKey()
+const aliceKey = testSigningKey()
+const WRAP = fixedWrappingPublicKey(5)
 const DAY = '2026-10-29'
 
 const DETAIL = {
@@ -253,7 +254,7 @@ describe('loadThreadPage', () => {
 
   it('fails a signature made under another context, by another key, or over another path', async () => {
     const asPost = wireComment(ALICE, aliceKey, '0001', { context: SigningContext.Post })
-    const wrongKey = wireComment(ALICE, generateSigningKey(), '0002')
+    const wrongKey = wireComment(ALICE, testSigningKey(), '0002')
     const moved = { ...wireComment(ALICE, aliceKey, '0003'), path: '0004' }
     const wrongDay = { ...wireComment(ALICE, aliceKey, '0005'), signedDay: '2026-10-30' }
     const { res } = await load({ comments: [asPost, wrongKey, moved, wrongDay] })
@@ -299,7 +300,7 @@ describe('loadThreadPage', () => {
 
   it('does not check an author whose keys do not match the saved pin, and says why', async () => {
     const c = wireComment(ALICE, aliceKey, '0001')
-    const pins = [pinOf(ALICE, generateSigningKey())]
+    const pins = [pinOf(ALICE, testSigningKey())]
     const { res } = await load({ comments: [c], pins })
     expect(views(res)[0]!.signature).toMatchObject({ kind: 'unchecked' })
     expect(views(res)[0]!.keyAnchor).toBeUndefined()

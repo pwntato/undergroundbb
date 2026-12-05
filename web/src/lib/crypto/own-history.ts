@@ -23,11 +23,15 @@
 // then accept only the caller's current key, which fails closed.
 
 import { base64ToBytes, bytesToBase64 } from './base64.js'
-import { SigningContext, verify } from './ed25519.js'
+import {
+  COMPOSITE_PUBLIC_KEY_SIZE,
+  COMPOSITE_SIGNATURE_SIZE,
+  compositeVerify,
+} from './composite.js'
+import { SigningContext } from './ed25519.js'
+import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
 import { keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 
-const KEY_SIZE = 32
-const SIGNATURE_SIZE = 64
 const ROSTER_ENTRY_SIZE = 16
 
 /** One KEYCHANGE# row as served by GET /api/users/{id} (all binary fields base64). */
@@ -121,13 +125,13 @@ export function buildOwnKeyHistory(input: {
   for (const [i, c] of changes.entries()) {
     // Epochs run 1..n with no gap: a hidden middle link would break the chain.
     if (c.keyEpoch !== i + 1 || !isDay(c.day)) return null
-    const oldSigning = decode(c.oldSigningPublicKey, KEY_SIZE)
-    const oldWrapping = decode(c.oldWrappingPublicKey, KEY_SIZE)
-    const newSigning = decode(c.newSigningPublicKey, KEY_SIZE)
-    const newWrapping = decode(c.newWrappingPublicKey, KEY_SIZE)
+    const oldSigning = decode(c.oldSigningPublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
+    const oldWrapping = decode(c.oldWrappingPublicKey, XWING_PUBLIC_KEY_SIZE)
+    const newSigning = decode(c.newSigningPublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
+    const newWrapping = decode(c.newWrappingPublicKey, XWING_PUBLIC_KEY_SIZE)
     const digest = decode(c.rosterDigest, 32)
-    const oldSig = decode(c.oldSignature, SIGNATURE_SIZE)
-    const newSig = decode(c.newSignature, SIGNATURE_SIZE)
+    const oldSig = decode(c.oldSignature, COMPOSITE_SIGNATURE_SIZE)
+    const newSig = decode(c.newSignature, COMPOSITE_SIGNATURE_SIZE)
     if (!oldSigning || !oldWrapping || !newSigning || !newWrapping) return null
     if (!digest || !oldSig || !newSig) return null
     // The payload carries the epoch BEFORE the rotation.
@@ -141,8 +145,9 @@ export function buildOwnKeyHistory(input: {
       c.keyEpoch - 1,
       digest,
     )
-    if (!verify(oldSigning, SigningContext.KeyRotation, payload, oldSig)) return null
-    if (!verify(newSigning, SigningContext.KeyRotation, payload, newSig)) return null
+    // Rotation links are composite-signed by both keys (#406).
+    if (!compositeVerify(oldSigning, SigningContext.KeyRotation, payload, oldSig)) return null
+    if (!compositeVerify(newSigning, SigningContext.KeyRotation, payload, newSig)) return null
     if (previous !== undefined) {
       if (!sameBytes(previous.newSigning, oldSigning)) return null
       if (!sameBytes(previous.newWrapping, oldWrapping)) return null
@@ -274,13 +279,13 @@ export function ownHistoryMatchesServed(
     readonly keyEpoch: number
   },
 ): boolean {
-  const current = decode(served.signingPublicKey, KEY_SIZE)
+  const current = decode(served.signingPublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
   if (current === null || !sameBytes(current, history.current)) return false
   if (served.keyEpoch !== history.links.length) return false
   if (served.supersededSigningKeys.length !== history.links.length) return false
   return history.links.every((link) =>
     served.supersededSigningKeys.some((k) => {
-      const key = decode(k.publicKey, KEY_SIZE)
+      const key = decode(k.publicKey, COMPOSITE_PUBLIC_KEY_SIZE)
       return key !== null && sameBytes(key, link.oldSigning)
     }),
   )

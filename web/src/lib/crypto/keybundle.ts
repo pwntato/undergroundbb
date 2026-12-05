@@ -2,15 +2,23 @@
 // matching internal/crypto/keybundle.go byte-for-byte (see
 // testdata/vectors.json's "key_bundle" section).
 
-/** The only defined encoding of a KeyBundle so far. See encodeKeyBundle. */
-export const KEY_BUNDLE_VERSION_1 = 1
+import { COMPOSITE_SEED_SIZE } from './composite.js'
+import { XWING_SEED_SIZE } from './xwing.js'
+
+/**
+ * The only encoding of a KeyBundle this build reads or writes. Version 1 (an
+ * Ed25519 seed and an X25519 scalar) was removed with the post-quantum key
+ * change (#402, #406): prod is wiped before this ships (#408), so no version
+ * 1 blob is left to read. The version byte stays so a later change can add a
+ * format without reinterpreting this one.
+ */
+export const KEY_BUNDLE_VERSION_2 = 2
 
 /**
  * Thrown by decodeKeyBundle when the version byte is not one this build
- * knows how to parse — distinguished from a malformed blob (see
- * MalformedKeyBundleError) because a future version reading back an
- * old-format blob (or vice versa) is a defined, expected case, not
- * corruption.
+ * knows how to parse, version 1 included. Kept apart from
+ * MalformedKeyBundleError so a caller can tell "a blob from another format"
+ * from "a corrupt blob".
  */
 export class UnsupportedKeyBundleVersionError extends Error {
   constructor() {
@@ -20,9 +28,9 @@ export class UnsupportedKeyBundleVersionError extends Error {
 }
 
 /**
- * Thrown by decodeKeyBundle when a KeyBundleVersion1 blob's length fields
- * do not describe the bytes actually present — truncated, padded, or
- * otherwise not a value encodeKeyBundle could have produced.
+ * Thrown by decodeKeyBundle when a blob's length fields do not describe the
+ * bytes actually present -- truncated, padded, or otherwise not a value
+ * encodeKeyBundle could have produced.
  */
 export class MalformedKeyBundleError extends Error {
   constructor() {
@@ -31,76 +39,50 @@ export class MalformedKeyBundleError extends Error {
   }
 }
 
-/** ed25519.SeedSize / SEED_SIZE in ed25519.ts. */
-const SIGNING_SEED_SIZE = 32
-/** X25519's fixed private-scalar width, matching x25519.ts's KEY_LEN. */
-const WRAPPING_KEY_SIZE = 32
-
 /**
- * The plaintext a client wraps under the password- or
- * recovery-code-derived key at registration and unwraps at login,
- * change-password or recovery. Holds only the two PRIVATE scalars:
+ * The plaintext a client wraps under the password- or recovery-code-derived
+ * key at registration and unwraps at login, change-password or recovery. The
+ * password copy and the recovery copy hold the same bundle, so a password
+ * reset keeps every key. Two 32-byte seeds and nothing else:
  *
- * - signingSeed: the 32-byte Ed25519 seed (ed25519.ts's SigningKey.seed) —
- *   NOT Go's 64-byte ed25519.PrivateKey encoding, which appends the public
- *   key the seed already determines.
- * - wrappingPrivateKey: the 32-byte X25519 private scalar
- *   (x25519.ts's WrappingKey.privateKey).
+ * - signingSeed: the composite Ed25519 + ML-DSA-65 seed (composite.ts).
+ * - wrappingSeed: the X-Wing seed (xwing.ts). Always fresh randomness at
+ *   signup, never derived from another key.
  *
- * Both public keys are deliberately excluded — they are already sent and
- * stored in plaintext separately (registerRequest.signingPublicKey /
- * wrappingPublicKey server-side) and are cheaply re-derivable from the
- * private scalars above besides, so carrying them here too would be
- * redundant ciphertext with no property it adds.
+ * The public keys are left out: they are stored and served in plaintext
+ * anyway, and each seed determines its public key.
  */
 export interface KeyBundle {
   readonly signingSeed: Uint8Array
-  readonly wrappingPrivateKey: Uint8Array
+  readonly wrappingSeed: Uint8Array
 }
 
 /**
- * Serializes b as KeyBundleVersion1: a 1-byte version tag followed by each
- * field as a 4-byte big-endian length prefix and its bytes, in the field
- * order signingSeed then wrappingPrivateKey — the same length-prefixed
- * convention signedPayload uses (see payload.ts), chosen specifically so a
- * future version can add a field (a third keypair, key-rotation metadata)
- * without redefining what today's fixed-width bytes mean.
+ * Serializes b as version 2: a 1-byte version tag followed by each field as a
+ * 4-byte big-endian length prefix and its bytes, signingSeed first -- the
+ * same length-prefixed convention signedPayload uses (see payload.ts).
  *
- * This must be treated as append-only in exactly the sense DESIGN.md
- * already applies elsewhere (Argon2id parameters, the credential-wrap
- * AAD): once a real user's blob is encrypted under this encoding,
- * decodeKeyBundle must go on accepting KeyBundleVersion1 forever, even
- * after a KeyBundleVersion2 exists. Changing what version 1 means, rather
- * than introducing a version 2, is the unrecoverable mistake — every
- * existing wrap silently becomes unreadable with nothing on the server
- * (which never sees this plaintext at all) able to detect or repair it.
+ * Once a real user's blob is encrypted under this encoding, what version 2
+ * means must never change: the server never sees this plaintext, so nothing
+ * could detect or repair a blob that silently decodes to the wrong keys. A
+ * new layout gets a new version byte.
  *
- * Throws MalformedKeyBundleError if either field is not the exact length
- * decodeKeyBundle requires (SIGNING_SEED_SIZE, WRAPPING_KEY_SIZE) — caught
- * here rather than left to surface as a decode failure at the caller's next
- * login. This is not hypothetical: ed25519.ts's SigningKey doc comment
- * names toGoPrivateKeyBytes() (64 bytes, seed||pubkey) as what "cross[es]
- * the wire," and this bundle is the one place that deliberately wants the
- * bare 32-byte seed instead — signup code that reused the wrong helper
- * would otherwise wrap and register successfully, then fail every
- * subsequent login with no way for the server, which never sees this
- * plaintext, to detect or repair it.
+ * Throws MalformedKeyBundleError if either seed is not exactly 32 bytes,
+ * caught here rather than at the caller's next login, when nothing could
+ * repair it.
  */
 export function encodeKeyBundle(b: KeyBundle): Uint8Array {
-  if (
-    b.signingSeed.length !== SIGNING_SEED_SIZE ||
-    b.wrappingPrivateKey.length !== WRAPPING_KEY_SIZE
-  ) {
+  if (b.signingSeed.length !== COMPOSITE_SEED_SIZE || b.wrappingSeed.length !== XWING_SEED_SIZE) {
     throw new MalformedKeyBundleError()
   }
 
-  const fields = [b.signingSeed, b.wrappingPrivateKey]
+  const fields = [b.signingSeed, b.wrappingSeed]
 
   let size = 1
   for (const f of fields) size += 4 + f.length
 
   const out = new Uint8Array(size)
-  out[0] = KEY_BUNDLE_VERSION_1
+  out[0] = KEY_BUNDLE_VERSION_2
   let offset = 1
   for (const f of fields) {
     offset = appendLengthPrefixed(out, offset, f)
@@ -109,41 +91,37 @@ export function encodeKeyBundle(b: KeyBundle): Uint8Array {
 }
 
 /**
- * Reverses encodeKeyBundle, validating the two fixed lengths
- * encodeKeyBundle always produces (SIGNING_SEED_SIZE and
- * WRAPPING_KEY_SIZE) rather than trusting whatever lengths the blob's own
- * prefixes claim — a wrapped blob only reaches this function after the
- * AEAD tag already verified, so a length mismatch here means an encoder
- * bug, not tampering, but callers are better served by a clear decode
- * error than a silent short read.
+ * Reverses encodeKeyBundle, checking both seeds are exactly 32 bytes rather
+ * than trusting the blob's own length prefixes. Any version byte other than
+ * KEY_BUNDLE_VERSION_2 throws UnsupportedKeyBundleVersionError. The returned
+ * fields are copies (Uint8Array.slice), as in Go.
  */
 export function decodeKeyBundle(data: Uint8Array): KeyBundle {
   if (data.length < 1) {
     throw new MalformedKeyBundleError()
   }
-  const version = data[0]
-  if (version !== KEY_BUNDLE_VERSION_1) {
+  if (data[0] !== KEY_BUNDLE_VERSION_2) {
     throw new UnsupportedKeyBundleVersionError()
   }
 
   let offset = 1
-  const [signingSeed, afterSeed] = readLengthPrefixed(data, offset)
-  if (signingSeed.length !== SIGNING_SEED_SIZE) {
+  const [signingSeed, afterSigning] = readLengthPrefixed(data, offset)
+  if (signingSeed.length !== COMPOSITE_SEED_SIZE) {
     throw new MalformedKeyBundleError()
   }
-  offset = afterSeed
+  offset = afterSigning
 
-  const [wrappingPrivateKey, afterWrap] = readLengthPrefixed(data, offset)
-  if (wrappingPrivateKey.length !== WRAPPING_KEY_SIZE) {
+  const [wrappingSeed, afterWrapping] = readLengthPrefixed(data, offset)
+  if (wrappingSeed.length !== XWING_SEED_SIZE) {
     throw new MalformedKeyBundleError()
   }
-  offset = afterWrap
+  offset = afterWrapping
 
   if (offset !== data.length) {
     throw new MalformedKeyBundleError()
   }
 
-  return { signingSeed, wrappingPrivateKey }
+  return { signingSeed, wrappingSeed }
 }
 
 function appendLengthPrefixed(out: Uint8Array, offset: number, field: Uint8Array): number {
