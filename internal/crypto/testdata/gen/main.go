@@ -235,20 +235,20 @@ type rotationStartVector struct {
 
 // admissionVector proves AdmissionPayload's exact encoding (#178).
 type admissionVector struct {
-	Name            string `json:"name"`
-	SeedHex         string `json:"seed_hex"`
-	PublicHex       string `json:"public_key_hex"`
-	GroupID         string `json:"group_id"`
-	InviterUUID     string `json:"inviter_uuid"`
-	InviteeUUID     string `json:"invitee_uuid"`
-	InviteeSigningHex    string `json:"invitee_signing_hex"`
-	InviteeXHex     string `json:"invitee_x25519_hex"`
-	InviteID        string `json:"invite_id"`
-	InviterGrantRef string `json:"inviter_grant_ref"`
-	Day             string `json:"day"`
-	Generation      int64  `json:"generation"`
-	PayloadHex      string `json:"payload_hex"`
-	SignatureHex    string `json:"signature_hex"`
+	Name              string `json:"name"`
+	SeedHex           string `json:"seed_hex"`
+	PublicHex         string `json:"public_key_hex"`
+	GroupID           string `json:"group_id"`
+	InviterUUID       string `json:"inviter_uuid"`
+	InviteeUUID       string `json:"invitee_uuid"`
+	InviteeSigningHex string `json:"invitee_signing_hex"`
+	InviteeXHex       string `json:"invitee_x25519_hex"`
+	InviteID          string `json:"invite_id"`
+	InviterGrantRef   string `json:"inviter_grant_ref"`
+	Day               string `json:"day"`
+	Generation        int64  `json:"generation"`
+	PayloadHex        string `json:"payload_hex"`
+	SignatureHex      string `json:"signature_hex"`
 }
 
 // successorClaimVector proves SuccessorClaimPayload's exact encoding (#161).
@@ -1233,20 +1233,20 @@ func main() {
 				panic(err)
 			}
 			out.Admission = append(out.Admission, admissionVector{
-				Name:            tc.name,
-				SeedHex:         hex.EncodeToString(inviterPriv.Seed),
-				PublicHex:       hex.EncodeToString(inviterPub),
-				GroupID:         groupID,
-				InviterUUID:     inviterUUID,
-				InviteeUUID:     inviteeUUID,
-				InviteeSigningHex:    hex.EncodeToString(inviteePub),
-				InviteeXHex:     hex.EncodeToString(inviteeX),
-				InviteID:        inviteID,
-				InviterGrantRef: tc.ref,
-				Day:             day,
-				Generation:      tc.generation,
-				PayloadHex:      hex.EncodeToString(payload),
-				SignatureHex:    hex.EncodeToString(sig),
+				Name:              tc.name,
+				SeedHex:           hex.EncodeToString(inviterPriv.Seed),
+				PublicHex:         hex.EncodeToString(inviterPub),
+				GroupID:           groupID,
+				InviterUUID:       inviterUUID,
+				InviteeUUID:       inviteeUUID,
+				InviteeSigningHex: hex.EncodeToString(inviteePub),
+				InviteeXHex:       hex.EncodeToString(inviteeX),
+				InviteID:          inviteID,
+				InviterGrantRef:   tc.ref,
+				Day:               day,
+				Generation:        tc.generation,
+				PayloadHex:        hex.EncodeToString(payload),
+				SignatureHex:      hex.EncodeToString(sig),
 			})
 		}
 	}

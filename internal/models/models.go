@@ -474,7 +474,7 @@ type DMRequest struct {
 	SenderUserID               string     `dynamodbav:"SenderUserID"`
 	RecipientUserID            string     `dynamodbav:"RecipientUserID"`
 	RequestID                  string     `dynamodbav:"RequestID"`
-	RecipientSigningPublicKey           []byte     `dynamodbav:"RecipientSigningPublicKey"`
+	RecipientSigningPublicKey  []byte     `dynamodbav:"RecipientSigningPublicKey"`
 	RecipientWrappingPublicKey []byte     `dynamodbav:"RecipientWrappingPublicKey"`
 	RecipientKeyEpoch          uint64     `dynamodbav:"RecipientKeyEpoch"`
 	WrappedGroupKey            WrappedKey `dynamodbav:"WrappedGroupKey"`

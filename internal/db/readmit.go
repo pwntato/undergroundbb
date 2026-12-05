@@ -19,7 +19,7 @@ type ReadmitMemberInput struct {
 	SubjectUserID string
 	// SubjectSigningPublicKey, SubjectWrappingPublicKey are the member's keys as the caller signed
 	// them (the handler read them from the member's PROFILE).
-	SubjectSigningPublicKey           []byte
+	SubjectSigningPublicKey  []byte
 	SubjectWrappingPublicKey []byte
 	CallerUserID             string
 	// CallerGeneration is the caller's own entry-point generation, which the

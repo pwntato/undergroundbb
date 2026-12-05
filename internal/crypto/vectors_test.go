@@ -246,20 +246,20 @@ type wrapRecordVector struct {
 }
 
 type admissionVector struct {
-	Name            string `json:"name"`
-	SeedHex         string `json:"seed_hex"`
-	PublicHex       string `json:"public_key_hex"`
-	GroupID         string `json:"group_id"`
-	InviterUUID     string `json:"inviter_uuid"`
-	InviteeUUID     string `json:"invitee_uuid"`
-	InviteeSigningHex    string `json:"invitee_signing_hex"`
-	InviteeXHex     string `json:"invitee_x25519_hex"`
-	InviteID        string `json:"invite_id"`
-	InviterGrantRef string `json:"inviter_grant_ref"`
-	Day             string `json:"day"`
-	Generation      int64  `json:"generation"`
-	PayloadHex      string `json:"payload_hex"`
-	SignatureHex    string `json:"signature_hex"`
+	Name              string `json:"name"`
+	SeedHex           string `json:"seed_hex"`
+	PublicHex         string `json:"public_key_hex"`
+	GroupID           string `json:"group_id"`
+	InviterUUID       string `json:"inviter_uuid"`
+	InviteeUUID       string `json:"invitee_uuid"`
+	InviteeSigningHex string `json:"invitee_signing_hex"`
+	InviteeXHex       string `json:"invitee_x25519_hex"`
+	InviteID          string `json:"invite_id"`
+	InviterGrantRef   string `json:"inviter_grant_ref"`
+	Day               string `json:"day"`
+	Generation        int64  `json:"generation"`
+	PayloadHex        string `json:"payload_hex"`
+	SignatureHex      string `json:"signature_hex"`
 }
 
 type successorClaimVector struct {

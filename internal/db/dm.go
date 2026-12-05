@@ -103,7 +103,7 @@ func dmOutKey(senderID, groupID string) map[string]types.AttributeValue {
 type CreateDMInput struct {
 	RecipientUserID            string
 	RequestID                  string
-	RecipientSigningPublicKey           []byte
+	RecipientSigningPublicKey  []byte
 	RecipientWrappingPublicKey []byte
 	RecipientKeyEpoch          uint64
 	WrappedGroupKey            models.WrappedKey
@@ -137,7 +137,7 @@ func (c *Client) dmCreateItems(in CreateGroupInput) ([]types.TransactWriteItem, 
 		SenderUserID:               in.CreatorUserID,
 		RecipientUserID:            dm.RecipientUserID,
 		RequestID:                  dm.RequestID,
-		RecipientSigningPublicKey:           dm.RecipientSigningPublicKey,
+		RecipientSigningPublicKey:  dm.RecipientSigningPublicKey,
 		RecipientWrappingPublicKey: dm.RecipientWrappingPublicKey,
 		RecipientKeyEpoch:          dm.RecipientKeyEpoch,
 		WrappedGroupKey:            dm.WrappedGroupKey,

@@ -123,7 +123,7 @@ func (h *Handler) dmCreateInput(w http.ResponseWriter, r *http.Request, req *cre
 	return &db.CreateDMInput{
 		RecipientUserID:            body.RecipientUserID,
 		RequestID:                  body.RequestID,
-		RecipientSigningPublicKey:           recipient.SigningPublicKey,
+		RecipientSigningPublicKey:  recipient.SigningPublicKey,
 		RecipientWrappingPublicKey: recipient.WrappingPublicKey,
 		RecipientKeyEpoch:          recipient.KeyEpoch,
 		WrappedGroupKey:            wrapped,
@@ -158,7 +158,7 @@ type dmIncomingEntry struct {
 	GroupID                    string     `json:"groupId"`
 	SenderUserID               string     `json:"senderUserId"`
 	RequestID                  string     `json:"requestId"`
-	RecipientSigningPublicKey           string     `json:"recipientSigningPublicKey"`
+	RecipientSigningPublicKey  string     `json:"recipientSigningPublicKey"`
 	RecipientWrappingPublicKey string     `json:"recipientWrappingPublicKey"`
 	WrappedGroupKey            wrappedKey `json:"wrappedGroupKey"`
 	AdmissionDay               string     `json:"admissionDay"`
@@ -171,7 +171,7 @@ func dmIncomingOf(q *models.DMRequest) dmIncomingEntry {
 		GroupID:                    q.GroupID,
 		SenderUserID:               q.SenderUserID,
 		RequestID:                  q.RequestID,
-		RecipientSigningPublicKey:           encodeBase64(q.RecipientSigningPublicKey),
+		RecipientSigningPublicKey:  encodeBase64(q.RecipientSigningPublicKey),
 		RecipientWrappingPublicKey: encodeBase64(q.RecipientWrappingPublicKey),
 		WrappedGroupKey: wrappedKey{
 			KEMCiphertext: encodeBase64(q.WrappedGroupKey.KEMCiphertext),
