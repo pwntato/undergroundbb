@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign, type SigningKey } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { type CompositeSigningKey, compositeSign } from './composite.js'
 import { fingerprint } from './fingerprint.js'
 import {
   evaluateVerification,
@@ -27,12 +28,12 @@ const bobFp = fingerprint(bob.publicKey, wrapA)
 
 function makeRecord(
   opts: {
-    signer?: SigningKey
+    signer?: CompositeSigningKey
     verifier?: string
     verified?: string
     fp?: string
     recordedVerified?: string
-    recordedSigner?: SigningKey
+    recordedSigner?: CompositeSigningKey
     day?: string
     recordedDay?: string
   } = {},
@@ -50,7 +51,7 @@ function makeRecord(
     verifiedUserId: opts.recordedVerified ?? opts.verified ?? BOB,
     fingerprint: fp,
     verifierSigningPublicKey: bytesToBase64((opts.recordedSigner ?? signer).publicKey),
-    signature: bytesToBase64(sign(signer, SigningContext.Verification, payload)),
+    signature: bytesToBase64(compositeSign(signer, SigningContext.Verification, payload)),
     signedDay: opts.recordedDay ?? opts.day ?? DAY,
   }
 }
@@ -142,7 +143,7 @@ describe('evaluateVerification', () => {
 
   it('a record signed under the v1 verification context is bad-signature', () => {
     const payload = verificationPayload(ME, BOB, me.publicKey, bobFp, DAY)
-    const v1 = bytesToBase64(sign(me, 'underground-bb:verification:v1' as never, payload))
+    const v1 = bytesToBase64(compositeSign(me, 'underground-bb:verification:v1' as never, payload))
     expect(evaluate({ ...makeRecord(), signature: v1 })).toBe('bad-signature')
   })
 
@@ -151,7 +152,7 @@ describe('evaluateVerification', () => {
     const payload = verificationPayload(ME, BOB, me.publicKey, bobFp, DAY)
     const rec: VerificationRecord = {
       ...makeRecord(),
-      signature: bytesToBase64(sign(me, SigningContext.Pin, payload)),
+      signature: bytesToBase64(compositeSign(me, SigningContext.Pin, payload)),
     }
     expect(evaluate(rec)).toBe('bad-signature')
   })

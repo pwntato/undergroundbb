@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { makeKeyChange } from './own-history.testkit'
 import { signedPayload } from './payload'
 import {
@@ -24,7 +25,7 @@ const k1 = testSigningKey()
 const CIPHERTEXT = new Uint8Array(60).fill(7)
 
 function postBy(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{
     author: string
     group: string
@@ -49,7 +50,7 @@ function postBy(
     sortKey,
     generation: over.generation ?? 0,
     ciphertext: b64(ciphertext),
-    signature: b64(sign(key, SigningContext.Post, signed)),
+    signature: b64(compositeSign(key, SigningContext.Post, signed)),
   }
 }
 
@@ -189,13 +190,13 @@ describe('groupOfPostId', () => {
 })
 
 /** A post signed over `day` rather than the sort key's day, as an edit is (#45). */
-function editedBy(key: SigningKey, day: string) {
+function editedBy(key: CompositeSigningKey, day: string) {
   const signed = signedPayload(AUTHOR, GROUP, SORT_KEY, 0, day, CIPHERTEXT)
   return {
     sortKey: SORT_KEY,
     generation: 0,
     ciphertext: b64(CIPHERTEXT),
-    signature: b64(sign(key, SigningContext.Post, signed)),
+    signature: b64(compositeSign(key, SigningContext.Post, signed)),
   }
 }
 
@@ -274,7 +275,7 @@ describe('checkPostSignature on an edited post (signedDay, #45)', () => {
       sortKey,
       generation: 0,
       ciphertext: b64(CIPHERTEXT),
-      signature: b64(sign(k0, SigningContext.Post, signed)),
+      signature: b64(compositeSign(k0, SigningContext.Post, signed)),
     }
     expect(
       checkPostSignature({ groupId: GROUP, authorUserId: AUTHOR, ...post, signedDay, author }),
@@ -288,7 +289,7 @@ describe('checkPostSignature on an edited post (signedDay, #45)', () => {
         sortKey,
         generation: 0,
         ciphertext: b64(CIPHERTEXT),
-        signature: b64(sign(k1, SigningContext.Post, same)),
+        signature: b64(compositeSign(k1, SigningContext.Post, same)),
         signedDay: '2026-10-30',
         author,
       }),

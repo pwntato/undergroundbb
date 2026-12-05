@@ -53,14 +53,13 @@ import {
   deriveRecoveryWrapKey,
   generateRecoveryCode,
 } from './recovery-code.js'
-import * as ed25519 from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import {
   compositeSign,
   compositeSigningKeyFromSeed,
   generateCompositeSigningKey,
   type CompositeSigningKey,
 } from './composite.js'
-import { recordSigningKey } from './halves.js'
 import {
   generateXWingKey,
   hybridUnwrap,
@@ -263,14 +262,12 @@ async function unwrapAndValidate(
  */
 export interface LiveKeys {
   readonly userId: string
-  /** The composite signing key: login and rotate-keys sign with it. */
-  readonly compositeKey: CompositeSigningKey
   /**
-   * Interim until #407 (halves.ts, recordSigningKey): signs every other
-   * record with the composite key's Ed25519 half. Its publicKey is the full
-   * composite public key, the identity key payloads name.
+   * The composite signing key (Ed25519 + ML-DSA-65): every signed record is
+   * signed with it (#407), and its publicKey is the identity key payloads
+   * name.
    */
-  readonly signingKey: ed25519.SigningKey
+  readonly signingKey: CompositeSigningKey
   /**
    * The X-Wing key: every group key is wrapped to its public key and
    * unwrapped with it (hybridWrap/hybridUnwrap, #403), and its seed also
@@ -284,11 +281,9 @@ export function liveKeysFromBundle(
   userId: string,
   decoded: { readonly signingSeed: Uint8Array; readonly wrappingSeed: Uint8Array },
 ): LiveKeys {
-  const compositeKey = compositeSigningKeyFromSeed(decoded.signingSeed)
   return {
     userId,
-    compositeKey,
-    signingKey: recordSigningKey(compositeKey),
+    signingKey: compositeSigningKeyFromSeed(decoded.signingSeed),
     wrappingKey: xwingKeyFromSeed(decoded.wrappingSeed),
   }
 }
@@ -320,8 +315,8 @@ export async function completeLogin(req: {
   // Login is composite-signed (#406): the server refuses a signature whose
   // ML-DSA-65 half does not verify.
   const signature = compositeSign(
-    keys.compositeKey,
-    ed25519.SigningContext.LoginChallenge,
+    keys.signingKey,
+    SigningContext.LoginChallenge,
     base64ToBytes(req.nonce),
   )
 
@@ -365,9 +360,9 @@ export async function signGroupCreation(
   groupKeyWrapped: { kemCiphertext: string; nonce: string; ciphertext: string }
 }> {
   const anchorPayload = trustAnchorPayload(keys.userId, keys.signingKey.publicKey, groupId)
-  const trustAnchorSignature = ed25519.sign(
+  const trustAnchorSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.TrustAnchor,
+    SigningContext.TrustAnchor,
     anchorPayload,
   )
 
@@ -382,9 +377,9 @@ export async function signGroupCreation(
   // than picking one after the fact.
   const rootGrantSortKey = generateGrantSortKey(keys.userId)
   const grantPayload = roleGrantPayload(groupId, keys.userId, 'admin', rootGrantSortKey, '')
-  const rootGrantSignature = ed25519.sign(
+  const rootGrantSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.RoleGrant,
+    SigningContext.RoleGrant,
     grantPayload,
   )
 
@@ -423,7 +418,7 @@ export function signRoleGrant(
 ): { grantSortKey: string; signature: string } {
   const grantSortKey = generateGrantSortKey(subjectUserId)
   const payload = roleGrantPayload(groupId, subjectUserId, role, grantSortKey, grantorGrantRef)
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.RoleGrant, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.RoleGrant, payload)
   return { grantSortKey, signature: bytesToBase64(signature) }
 }
 
@@ -451,9 +446,9 @@ export function signSuccessorDesignation(
     designationSortKey,
     adminGrantRef,
   )
-  const signature = ed25519.sign(
+  const signature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.SuccessorDesignation,
+    SigningContext.SuccessorDesignation,
     payload,
   )
   return { designationSortKey, signature: bytesToBase64(signature) }
@@ -473,7 +468,7 @@ export function signSuccessorClaim(
 ): { claimSortKey: string; signature: string } {
   const claimSortKey = generateGrantSortKey(keys.userId)
   const payload = successorClaimPayload(groupId, keys.userId, designationSortKey, claimSortKey)
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.SuccessorClaim, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.SuccessorClaim, payload)
   return { claimSortKey, signature: bytesToBase64(signature) }
 }
 
@@ -501,9 +496,9 @@ export function signWrapRecord(
     )
   }
   const wrapDay = now.toISOString().slice(0, 10)
-  const signature = ed25519.sign(
+  const signature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.WrapRecord,
+    SigningContext.WrapRecord,
     wrapRecordPayload(groupId, keys.userId, memberUserId, generation, keyEpoch, reason, wrapDay),
   )
   return { wrapSignature: bytesToBase64(signature), wrapDay }
@@ -535,7 +530,7 @@ export function signPin(
     keyEpoch,
     signedDay,
   )
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.Pin, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.Pin, payload)
   return {
     pinnerSigningPublicKey: bytesToBase64(keys.signingKey.publicKey),
     signature: bytesToBase64(signature),
@@ -564,7 +559,7 @@ export function signVerification(
     fingerprint,
     signedDay,
   )
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.Verification, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.Verification, payload)
   return {
     verifierSigningPublicKey: bytesToBase64(keys.signingKey.publicKey),
     signature: bytesToBase64(signature),
@@ -634,7 +629,7 @@ export async function signInviteCreation(
   expiresAt: string,
 ): Promise<{ creationSignature: string; inviterFingerprint: string; inviteMACKey: string }> {
   const payload = inviteCreationPayload(inviteId, groupId, keys.signingKey.publicKey, expiresAt)
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.Invite, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.Invite, payload)
   const inviterFingerprint = ownFingerprint(keys)
   const macKey = deriveInviteMACKey(keys.signingKey.seed, inviteId)
   return {
@@ -681,7 +676,7 @@ export async function signInviteAcceptance(
     keys.signingKey.publicKey,
     keys.wrappingKey.publicKey,
   )
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.Invite, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.Invite, payload)
   const mac = computeInviteMAC(inviteMACKey, payload)
   return { acceptanceSignature: bytesToBase64(signature), inviteMAC: bytesToBase64(mac) }
 }
@@ -776,9 +771,9 @@ export async function completeInvite(
   // this is the only signed statement of who is a member; a rotating admin
   // checks it before wrapping a new group key to anyone. Signed only after the
   // MAC above has bound these keys to the real invitee.
-  const admissionSignature = ed25519.sign(
+  const admissionSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.Admission,
+    SigningContext.Admission,
     admissionPayload(
       groupId,
       keys.userId,
@@ -820,7 +815,7 @@ export function signJoinRequest(
     keys.signingKey.publicKey,
     keys.wrappingKey.publicKey,
   )
-  const signature = ed25519.sign(keys.signingKey, ed25519.SigningContext.JoinRequest, payload)
+  const signature = compositeSign(keys.signingKey, SigningContext.JoinRequest, payload)
   return { signature: bytesToBase64(signature) }
 }
 
@@ -843,9 +838,9 @@ export function signReadmission(
   day: string,
   generation: number,
 ): { inviterGrantRef: string; day: string; signature: string } {
-  const signature = ed25519.sign(
+  const signature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.Admission,
+    SigningContext.Admission,
     admissionPayload(
       groupId,
       keys.userId,
@@ -932,9 +927,9 @@ export async function startGroupRotation(
   )
   // The signature names whom this rotation removes (#178), so an admin who
   // resumes it later excludes them without trusting the server's member list.
-  const startSignature = ed25519.sign(
+  const startSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.RotationStart,
+    SigningContext.RotationStart,
     rotationStartPayload(groupId, keys.userId, subjectUserId, generation),
   )
   return {
@@ -983,9 +978,9 @@ export async function startSelfRekey(
     newKey,
     memberWrapAAD(groupId, keys.userId, generation),
   )
-  const startSignature = ed25519.sign(
+  const startSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.RotationRekey,
+    SigningContext.RotationRekey,
     rotationRekeyPayload(groupId, keys.userId, keys.userId, generation, 'self'),
   )
   return {
@@ -1074,9 +1069,9 @@ export async function startApprovalRekey(
     newKey,
     memberWrapAAD(groupId, memberUserId, generation),
   )
-  const startSignature = ed25519.sign(
+  const startSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.RotationRekey,
+    SigningContext.RotationRekey,
     rotationRekeyPayload(groupId, keys.userId, memberUserId, generation, 'approval'),
   )
   return {
@@ -1101,9 +1096,9 @@ export function signLeaveRotationStart(
   ownGeneration: number,
 ): { generation: number; startSignature: string } {
   const generation = ownGeneration + 1
-  const startSignature = ed25519.sign(
+  const startSignature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.RotationStart,
+    SigningContext.RotationStart,
     rotationStartPayload(groupId, keys.userId, keys.userId, generation),
   )
   return { generation, startSignature: bytesToBase64(startSignature) }
@@ -1353,9 +1348,9 @@ async function sealPostContent(
     encodePost(content),
     postAAD(req.groupId, sortKey, req.postGeneration),
   )
-  const signature = ed25519.sign(
+  const signature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.Post,
+    SigningContext.Post,
     signedPayload(keys.userId, req.groupId, sortKey, req.postGeneration, day, sealed.ciphertext),
   )
   return {
@@ -1556,9 +1551,9 @@ async function sealCommentContent(
     encodeComment(content),
     commentAAD(req.postId, req.path, req.commentGeneration),
   )
-  const signature = ed25519.sign(
+  const signature = compositeSign(
     keys.signingKey,
-    ed25519.SigningContext.Comment,
+    SigningContext.Comment,
     signedPayload(
       keys.userId,
       req.groupId,

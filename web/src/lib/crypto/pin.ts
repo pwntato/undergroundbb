@@ -33,8 +33,8 @@
 
 import { base64ToBytes } from './base64.js'
 import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
-import { SigningContext } from './ed25519.js'
-import { verifyRecord } from './halves.js'
+import { SigningContext } from './signing-context.js'
+import { compositeVerify } from './composite.js'
 import { lengthPrefixedConcat } from './payload.js'
 import { ownSignerAccepted, type OwnKeyHistory } from './own-history.js'
 
@@ -207,7 +207,7 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
     pin.keyEpoch,
     pin.signedDay,
   )
-  if (!verifyRecord(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
+  if (!compositeVerify(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
 
   // The server is serving keys older than ones this account already saw. No
   // legitimate flow produces that, and accepting it would re-pin the older

@@ -35,10 +35,9 @@
 
 import { base64ToBytes } from './base64.js'
 import { chainCarriesKeys, type OwnKeyHistory } from './own-history.js'
-import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
-import { SigningContext } from './ed25519.js'
+import { COMPOSITE_PUBLIC_KEY_SIZE, COMPOSITE_SIGNATURE_SIZE, compositeVerify } from './composite.js'
+import { SigningContext } from './signing-context.js'
 import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
-import { verifyRecord } from './halves.js'
 import {
   keysOnDay,
   parseSortKey,
@@ -122,7 +121,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
   // composite signing key and X-Wing wrapping key (#403 renames them).
   const ed = decode(record.inviteeEd25519PublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
   const x = decode(record.inviteeWrappingPublicKey, XWING_PUBLIC_KEY_SIZE)
-  const sig = decode(record.signature, 64)
+  const sig = decode(record.signature, COMPOSITE_SIGNATURE_SIZE)
   if (ed === null || x === null || sig === null) return reject('the admission record is malformed')
   const day = dayStart(record.day)
   if (day === null) return reject('the admission record has a malformed date')
@@ -178,7 +177,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
     record.generation,
   )
   for (const key of keysOnDay(input.inviterHistory, day)) {
-    if (verifyRecord(key, SigningContext.Admission, payload, sig)) return { ok: true }
+    if (compositeVerify(key, SigningContext.Admission, payload, sig)) return { ok: true }
   }
   return reject('the admission signature does not verify under any key the inviter held that day')
 }

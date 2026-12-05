@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/auth'
 import type { GetInviteResponse } from '@/lib/api/invites'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { inviteCreationPayload } from '@/lib/crypto/invite'
 import {
@@ -35,7 +36,7 @@ function realInvite(opts: { expiresAt?: string; accepted?: boolean } = {}): {
     opts.expiresAt ??
     new Date(Date.now() + 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
   const payload = inviteCreationPayload(INVITE_ID, GROUP_ID, signingKey.publicKey, expiresAt)
-  const signature = ed25519.sign(signingKey, ed25519.SigningContext.Invite, payload)
+  const signature = compositeSign(signingKey, SigningContext.Invite, payload)
 
   const invite: GetInviteResponse = {
     groupId: GROUP_ID,

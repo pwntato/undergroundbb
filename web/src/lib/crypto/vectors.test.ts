@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { decrypt, DecryptionFailedError, encryptWithNonce } from './aesgcm.js'
 import { deriveKey } from './argon2.js'
 import { credentialWrapAAD, type CredentialCopy } from './credential.js'
-import * as ed25519 from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { fingerprint } from './fingerprint.js'
 import { REACTION_CIPHERTEXT_BYTES } from './reaction.js'
 import {
@@ -90,7 +90,7 @@ interface VectorFile {
   }[]
   signing: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     context: string
     message_hex: string
@@ -98,7 +98,7 @@ interface VectorFile {
   }[]
   signed_payload: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     context: string
     author_uuid: string
@@ -170,7 +170,7 @@ interface VectorFile {
   }[]
   trust_anchor: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     creator_uuid: string
     group_id: string
@@ -179,7 +179,7 @@ interface VectorFile {
   }[]
   role_grant: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     subject_uuid: string
@@ -191,7 +191,7 @@ interface VectorFile {
   }[]
   successor_designation: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     admin_uuid: string
@@ -204,7 +204,7 @@ interface VectorFile {
   }[]
   successor_claim: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     successor_uuid: string
@@ -215,7 +215,7 @@ interface VectorFile {
   }[]
   rotation_start: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     remover_uuid: string
@@ -226,7 +226,7 @@ interface VectorFile {
   }[]
   rotation_rekey: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     admin_uuid: string
@@ -238,7 +238,7 @@ interface VectorFile {
   }[]
   wrap_record: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     wrapper_uuid: string
@@ -252,7 +252,7 @@ interface VectorFile {
   }[]
   admission: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     group_id: string
     inviter_uuid: string
@@ -268,7 +268,7 @@ interface VectorFile {
   }[]
   pin: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     pinner_uuid: string
     pinned_uuid: string
@@ -281,7 +281,7 @@ interface VectorFile {
   }[]
   verification: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     verifier_uuid: string
     verified_uuid: string
@@ -295,10 +295,10 @@ interface VectorFile {
   key_rotation: {
     name: string
     user_uuid: string
-    old_private_key_hex: string
+    old_seed_hex: string
     old_signing_public_key_hex: string
     old_wrapping_public_key_hex: string
-    new_private_key_hex: string
+    new_seed_hex: string
     new_signing_public_key_hex: string
     new_wrapping_public_key_hex: string
     utc_day: string
@@ -379,7 +379,7 @@ interface VectorFile {
   }[]
   invite_creation: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     invite_id: string
     group_id: string
@@ -389,23 +389,23 @@ interface VectorFile {
   }[]
   invite_acceptance: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     invite_id: string
-    invited_ed25519_pub_hex: string
-    invited_x25519_pub_hex: string
+    invited_signing_pub_hex: string
+    invited_wrapping_pub_hex: string
     payload_hex: string
     signature_hex: string
   }[]
   join_request: {
     name: string
-    private_key_hex: string
+    seed_hex: string
     public_key_hex: string
     request_id: string
     group_id: string
     requester_user_id: string
-    requester_ed25519_pub_hex: string
-    requester_x25519_pub_hex: string
+    requester_signing_pub_hex: string
+    requester_wrapping_pub_hex: string
     payload_hex: string
     signature_hex: string
   }[]
@@ -413,8 +413,8 @@ interface VectorFile {
     name: string
     inviter_seed_hex: string
     invite_id: string
-    invited_ed25519_pub_hex: string
-    invited_x25519_pub_hex: string
+    invited_signing_pub_hex: string
+    invited_wrapping_pub_hex: string
     mac_key_hex: string
     payload_hex: string
     mac_hex: string
@@ -472,15 +472,15 @@ describe('aead negative vectors', () => {
 describe('signing vectors', () => {
   for (const tc of vectors.signing) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const message = hexToBytes(tc.message_hex)
-      const signature = ed25519.sign(key, tc.context as ed25519.SigningContext, message)
+      const signature = compositeSignDeterministic(key, tc.context as SigningContext, message)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
 
       expect(
-        ed25519.verify(key.publicKey, tc.context as ed25519.SigningContext, message, signature),
+        compositeVerify(key.publicKey, tc.context as SigningContext, message, signature),
       ).toBe(true)
     })
   }
@@ -489,7 +489,7 @@ describe('signing vectors', () => {
 describe('signed payload vectors', () => {
   for (const tc of vectors.signed_payload) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       const ciphertext = hexToBytes(tc.ciphertext_hex)
 
       const payload = signedPayload(
@@ -502,7 +502,7 @@ describe('signed payload vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, tc.context as ed25519.SigningContext, payload)
+      const signature = compositeSignDeterministic(key, tc.context as SigningContext, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -557,13 +557,13 @@ describe('composite_signature vectors', () => {
     it(tc.name, () => {
       const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
-      const ctx = tc.context as ed25519.SigningContext
+      const ctx = tc.context as SigningContext
       const message = hexToBytes(tc.message_hex)
       expect(bytesToHex(compositeMessage(ctx, message))).toBe(tc.composite_message_hex)
       expect(bytesToHex(compositeSignDeterministic(key, ctx, message))).toBe(tc.signature_hex)
       const sig = hexToBytes(tc.signature_hex)
       expect(compositeVerify(key.publicKey, ctx, message, sig)).toBe(true)
-      expect(compositeVerify(key.publicKey, ed25519.SigningContext.RoleGrant, message, sig)).toBe(
+      expect(compositeVerify(key.publicKey, SigningContext.RoleGrant, message, sig)).toBe(
         false,
       )
     })
@@ -694,13 +694,13 @@ describe('key bundle vectors', () => {
 describe('trust anchor vectors', () => {
   for (const tc of vectors.trust_anchor) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = trustAnchorPayload(tc.creator_uuid, key.publicKey, tc.group_id)
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.TrustAnchor, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.TrustAnchor, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -712,7 +712,7 @@ describe('trust anchor vectors', () => {
 describe('role grant vectors', () => {
   for (const tc of vectors.role_grant) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = roleGrantPayload(
@@ -724,7 +724,7 @@ describe('role grant vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.RoleGrant, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.RoleGrant, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -735,7 +735,7 @@ describe('role grant vectors', () => {
 describe('successor designation vectors', () => {
   for (const tc of vectors.successor_designation) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = successorDesignationPayload(
@@ -748,7 +748,7 @@ describe('successor designation vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.SuccessorDesignation, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.SuccessorDesignation, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -758,7 +758,7 @@ describe('successor designation vectors', () => {
 describe('successor claim vectors', () => {
   for (const tc of vectors.successor_claim) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = successorClaimPayload(
@@ -769,7 +769,7 @@ describe('successor claim vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.SuccessorClaim, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.SuccessorClaim, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -779,7 +779,7 @@ describe('successor claim vectors', () => {
 describe('rotation start vectors', () => {
   for (const tc of vectors.rotation_start) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = rotationStartPayload(
@@ -790,7 +790,7 @@ describe('rotation start vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.RotationStart, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.RotationStart, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -800,7 +800,7 @@ describe('rotation start vectors', () => {
 describe('rotation rekey vectors', () => {
   for (const tc of vectors.rotation_rekey) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = rotationRekeyPayload(
@@ -812,7 +812,7 @@ describe('rotation rekey vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.RotationRekey, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.RotationRekey, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -822,7 +822,7 @@ describe('rotation rekey vectors', () => {
 describe('wrap record vectors', () => {
   for (const tc of vectors.wrap_record) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = wrapRecordPayload(
@@ -836,7 +836,7 @@ describe('wrap record vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.WrapRecord, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.WrapRecord, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -846,7 +846,7 @@ describe('wrap record vectors', () => {
 describe('admission vectors', () => {
   for (const tc of vectors.admission) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = admissionPayload(
@@ -862,7 +862,7 @@ describe('admission vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.Admission, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.Admission, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -873,7 +873,7 @@ describe('admission vectors', () => {
 describe('pin vectors', () => {
   for (const tc of vectors.pin) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = pinPayload(
@@ -887,7 +887,7 @@ describe('pin vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.Pin, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.Pin, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -898,7 +898,7 @@ describe('pin vectors', () => {
 describe('verification vectors', () => {
   for (const tc of vectors.verification) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       expect(
@@ -917,7 +917,7 @@ describe('verification vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.Verification, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.Verification, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -929,8 +929,8 @@ describe('verification vectors', () => {
 describe('key rotation vectors', () => {
   for (const tc of vectors.key_rotation) {
     it(tc.name, () => {
-      const oldKey = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.old_private_key_hex))
-      const newKey = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.new_private_key_hex))
+      const oldKey = compositeSigningKeyFromSeed(hexToBytes(tc.old_seed_hex))
+      const newKey = compositeSigningKeyFromSeed(hexToBytes(tc.new_seed_hex))
       expect(bytesToHex(oldKey.publicKey)).toBe(tc.old_signing_public_key_hex)
       expect(bytesToHex(newKey.publicKey)).toBe(tc.new_signing_public_key_hex)
 
@@ -955,21 +955,21 @@ describe('key rotation vectors', () => {
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const oldSig = ed25519.sign(oldKey, ed25519.SigningContext.KeyRotation, payload)
-      const newSig = ed25519.sign(newKey, ed25519.SigningContext.KeyRotation, payload)
+      const oldSig = compositeSignDeterministic(oldKey, SigningContext.KeyRotation, payload)
+      const newSig = compositeSignDeterministic(newKey, SigningContext.KeyRotation, payload)
       expect(bytesToHex(oldSig)).toBe(tc.old_signature_hex)
       expect(bytesToHex(newSig)).toBe(tc.new_signature_hex)
       expect(
-        ed25519.verify(oldKey.publicKey, ed25519.SigningContext.KeyRotation, payload, oldSig),
+        compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, oldSig),
       ).toBe(true)
       expect(
-        ed25519.verify(newKey.publicKey, ed25519.SigningContext.KeyRotation, payload, newSig),
+        compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, newSig),
       ).toBe(true)
       expect(
-        ed25519.verify(oldKey.publicKey, ed25519.SigningContext.KeyRotation, payload, newSig),
+        compositeVerify(oldKey.publicKey, SigningContext.KeyRotation, payload, newSig),
       ).toBe(false)
       expect(
-        ed25519.verify(newKey.publicKey, ed25519.SigningContext.KeyRotation, payload, oldSig),
+        compositeVerify(newKey.publicKey, SigningContext.KeyRotation, payload, oldSig),
       ).toBe(false)
     })
   }
@@ -1005,13 +1005,13 @@ describe('handoff wrap AAD vectors', () => {
 describe('invite creation vectors', () => {
   for (const tc of vectors.invite_creation) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = inviteCreationPayload(tc.invite_id, tc.group_id, key.publicKey, tc.expires_at)
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.Invite, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -1023,15 +1023,15 @@ describe('invite creation vectors', () => {
 describe('invite acceptance vectors', () => {
   for (const tc of vectors.invite_acceptance) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
-      const invitedEd25519Pub = hexToBytes(tc.invited_ed25519_pub_hex)
-      const invitedX25519Pub = hexToBytes(tc.invited_x25519_pub_hex)
-      const payload = inviteAcceptancePayload(tc.invite_id, invitedEd25519Pub, invitedX25519Pub)
+      const invitedSigningPub = hexToBytes(tc.invited_signing_pub_hex)
+      const invitedWrappingPub = hexToBytes(tc.invited_wrapping_pub_hex)
+      const payload = inviteAcceptancePayload(tc.invite_id, invitedSigningPub, invitedWrappingPub)
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.Invite, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -1042,19 +1042,19 @@ describe('invite acceptance vectors', () => {
 describe('join request vectors', () => {
   for (const tc of vectors.join_request) {
     it(tc.name, () => {
-      const key = ed25519.fromGoPrivateKeyBytes(hexToBytes(tc.private_key_hex))
+      const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
       const payload = joinRequestPayload(
         tc.request_id,
         tc.group_id,
         tc.requester_user_id,
-        hexToBytes(tc.requester_ed25519_pub_hex),
-        hexToBytes(tc.requester_x25519_pub_hex),
+        hexToBytes(tc.requester_signing_pub_hex),
+        hexToBytes(tc.requester_wrapping_pub_hex),
       )
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
-      const signature = ed25519.sign(key, ed25519.SigningContext.JoinRequest, payload)
+      const signature = compositeSignDeterministic(key, SigningContext.JoinRequest, payload)
       expect(bytesToHex(signature)).toBe(tc.signature_hex)
     })
   }
@@ -1070,13 +1070,13 @@ describe('invite MAC vectors', () => {
   for (const tc of vectors.invite_mac) {
     it(tc.name, () => {
       const inviterSeed = hexToBytes(tc.inviter_seed_hex)
-      const invitedEd25519Pub = hexToBytes(tc.invited_ed25519_pub_hex)
-      const invitedX25519Pub = hexToBytes(tc.invited_x25519_pub_hex)
+      const invitedSigningPub = hexToBytes(tc.invited_signing_pub_hex)
+      const invitedWrappingPub = hexToBytes(tc.invited_wrapping_pub_hex)
 
       const macKey = deriveInviteMACKey(inviterSeed, tc.invite_id)
       expect(bytesToHex(macKey)).toBe(tc.mac_key_hex)
 
-      const payload = inviteAcceptancePayload(tc.invite_id, invitedEd25519Pub, invitedX25519Pub)
+      const payload = inviteAcceptancePayload(tc.invite_id, invitedSigningPub, invitedWrappingPub)
       expect(bytesToHex(payload)).toBe(tc.payload_hex)
 
       const mac = computeInviteMAC(macKey, payload)

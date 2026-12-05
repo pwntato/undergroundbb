@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/auth'
 import type { PendingInviteCompletion } from '@/lib/api/invites'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign } from '@/lib/crypto/composite'
 import { inviteAcceptancePayload } from '@/lib/crypto/invite'
 import {
   CLOCK_SKEW_REASON,
@@ -34,7 +35,7 @@ function realPendingInvite(): PendingInviteCompletion {
   const key = fixedSigningKey(4)
   const wrappingPub = fixedWrappingPublicKey(6)
   const payload = inviteAcceptancePayload(INVITE_ID, key.publicKey, wrappingPub)
-  const signature = ed25519.sign(key, ed25519.SigningContext.Invite, payload)
+  const signature = compositeSign(key, SigningContext.Invite, payload)
   return {
     inviteId: INVITE_ID,
     groupId: GROUP_ID,

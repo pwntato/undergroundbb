@@ -17,8 +17,8 @@ import type {
 } from '@/lib/api/invites'
 import { base64ToBytes } from '@/lib/crypto/base64'
 import { InviteMACError } from '@/lib/crypto/credential-material'
-import * as ed25519 from '@/lib/crypto/ed25519'
-import { verifyRecord } from '@/lib/crypto/halves'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeVerify } from '@/lib/crypto/composite'
 import { inviteAcceptancePayload } from '@/lib/crypto/invite'
 import type { CompleteInviteResult } from '@/lib/crypto/worker-protocol'
 
@@ -149,9 +149,9 @@ async function completeOne(
       base64ToBytes(invite.invitedEd25519PublicKey),
       base64ToBytes(invite.invitedWrappingPublicKey),
     )
-    const verified = verifyRecord(
+    const verified = compositeVerify(
       base64ToBytes(invite.invitedEd25519PublicKey),
-      ed25519.SigningContext.Invite,
+      SigningContext.Invite,
       payload,
       base64ToBytes(invite.acceptanceSignature),
     )

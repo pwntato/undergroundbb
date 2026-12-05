@@ -5,14 +5,11 @@
 //
 // Sizes: private key 32-byte seed; public key 1984 bytes (Ed25519 32 ||
 // ML-DSA-65 1952); signature 3373 bytes (Ed25519 64 || ML-DSA-65 3309).
-//
-// Nothing calls this yet: #406 gives identities a composite key and #407
-// moves every signed record onto it.
 
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { shake256 } from '@noble/hashes/sha3.js'
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
-import type { SigningContext } from './ed25519.js'
+import type { SigningContext } from './signing-context.js'
 
 export const COMPOSITE_SEED_SIZE = 32
 export const COMPOSITE_PUBLIC_KEY_SIZE = 32 + 1952

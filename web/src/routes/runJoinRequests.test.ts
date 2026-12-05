@@ -4,7 +4,8 @@ import type { GroupDetail } from '@/lib/api/groups'
 import type { JoinRequestEntry } from '@/lib/api/joinRequests'
 import type { UserProjection } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
@@ -33,7 +34,7 @@ const own = testSigningKey()
 const ownPub = bytesToBase64(own.publicKey)
 
 interface Person {
-  readonly signing: ed25519.SigningKey
+  readonly signing: CompositeSigningKey
   readonly edB64: string
   readonly xB64: string
   readonly xRaw: Uint8Array
@@ -52,9 +53,9 @@ function person(): Person {
 function entryFor(p: Person, over: Partial<JoinRequestEntry> = {}): JoinRequestEntry {
   const requestId = over.requestId ?? REQUEST_ID
   const userId = over.userId ?? REQUESTER
-  const sig = ed25519.sign(
+  const sig = compositeSign(
     p.signing,
-    ed25519.SigningContext.JoinRequest,
+    SigningContext.JoinRequest,
     joinRequestPayload(requestId, GROUP, userId, p.signing.publicKey, p.xRaw),
   )
   return {
@@ -83,9 +84,9 @@ function served(p: Person, over: Partial<UserProjection> = {}): UserProjection {
 /** A pin the approver saved of `p`, signed by the approver. */
 function pinOf(p: Person, keyEpoch = 0): PinRecord {
   const signedDay = '2026-11-01'
-  const sig = ed25519.sign(
+  const sig = compositeSign(
     own,
-    ed25519.SigningContext.Pin,
+    SigningContext.Pin,
     pinPayload(SELF, REQUESTER, own.publicKey, p.xRaw, [p.signing.publicKey], keyEpoch, signedDay),
   )
   return {
@@ -149,9 +150,9 @@ describe('runRequestToJoin', () => {
       newRequestId: () => REQUEST_ID,
       signJoinRequest: async (req) => ({
         signature: bytesToBase64(
-          ed25519.sign(
+          compositeSign(
             requester.signing,
-            ed25519.SigningContext.JoinRequest,
+            SigningContext.JoinRequest,
             joinRequestPayload(
               req.requestId,
               req.groupId,

@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign, type SigningKey } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { type CompositeSigningKey, compositeSign } from './composite.js'
 import {
   CLAIM_DAY_SKEW_TOLERANCE_MS,
   checkMemberRole,
@@ -41,7 +42,7 @@ function b64(b: Uint8Array): string {
 }
 
 function grant(
-  key: SigningKey,
+  key: CompositeSigningKey,
   subject: string,
   role: string,
   grantor: string,
@@ -49,7 +50,7 @@ function grant(
   ref: string,
   sortKey: string = sk(subject, day),
 ): GrantRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.RoleGrant,
     roleGrantPayload(GROUP, subject, role, sortKey, ref),
@@ -65,13 +66,13 @@ function grant(
   }
 }
 
-function history(key: SigningKey): UserKeyHistory {
+function history(key: CompositeSigningKey): UserKeyHistory {
   return { signingPublicKey: b64(key.publicKey), supersededSigningKeys: [] }
 }
 
 interface World {
-  creatorKey: SigningKey
-  aliceKey: SigningKey
+  creatorKey: CompositeSigningKey
+  aliceKey: CompositeSigningKey
   anchor: GrantAnchor
   root: GrantRecord
   aliceAdmin: GrantRecord // day 2026-03-03
@@ -87,7 +88,7 @@ function world(): World {
     creatorUserId: CREATOR,
     creatorSigningPublicKey: b64(creatorKey.publicKey),
     trustAnchorSignature: b64(
-      sign(
+      compositeSign(
         creatorKey,
         SigningContext.TrustAnchor,
         trustAnchorPayload(CREATOR, creatorKey.publicKey, GROUP),
@@ -195,7 +196,7 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
       creatorUserId: EVE,
       creatorSigningPublicKey: b64(evil.publicKey),
       trustAnchorSignature: b64(
-        sign(evil, SigningContext.TrustAnchor, trustAnchorPayload(EVE, evil.publicKey, GROUP)),
+        compositeSign(evil, SigningContext.TrustAnchor, trustAnchorPayload(EVE, evil.publicKey, GROUP)),
       ),
       rootGrantSortKey: rootSk,
     }
@@ -231,7 +232,7 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
       creatorUserId: CREATOR,
       creatorSigningPublicKey: b64(evil.publicKey),
       trustAnchorSignature: b64(
-        sign(evil, SigningContext.TrustAnchor, trustAnchorPayload(CREATOR, evil.publicKey, GROUP)),
+        compositeSign(evil, SigningContext.TrustAnchor, trustAnchorPayload(CREATOR, evil.publicKey, GROUP)),
       ),
       rootGrantSortKey: w.root.sortKey,
     }
@@ -252,7 +253,7 @@ describe('verifyGrantChain: wholesale anchor swap', () => {
       ...w.anchor,
       creatorSigningPublicKey: b64(later.publicKey),
       trustAnchorSignature: b64(
-        sign(
+        compositeSign(
           later,
           SigningContext.TrustAnchor,
           trustAnchorPayload(CREATOR, later.publicKey, GROUP),
@@ -410,7 +411,7 @@ describe('verifyGrantChain: forgery', () => {
     const w = world()
     const otherGroup = '22222222-2222-4222-8222-222222222222'
     const sortKey = sk(BOB, '2026-03-05')
-    const sig = sign(
+    const sig = compositeSign(
       w.aliceKey,
       SigningContext.RoleGrant,
       roleGrantPayload(otherGroup, BOB, 'admin', sortKey, w.aliceAdmin.sortKey),
@@ -429,7 +430,7 @@ describe('verifyGrantChain: forgery', () => {
   it('rejects a signature made under the wrong context', () => {
     const w = world()
     const sortKey = sk(BOB, '2026-03-05')
-    const sig = sign(
+    const sig = compositeSign(
       w.aliceKey,
       SigningContext.Post,
       roleGrantPayload(GROUP, BOB, 'admin', sortKey, w.aliceAdmin.sortKey),
@@ -1121,7 +1122,7 @@ function dk(admin: string, day: string): string {
 }
 
 function designation(
-  key: SigningKey,
+  key: CompositeSigningKey,
   admin: string,
   successor: string,
   periodDays: number,
@@ -1129,7 +1130,7 @@ function designation(
   ref: string,
   sortKey: string = dk(admin, day),
 ): DesignationRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.SuccessorDesignation,
     successorDesignationPayload(GROUP, admin, successor, periodDays, sortKey, ref),
@@ -1145,13 +1146,13 @@ function designation(
 }
 
 function claim(
-  key: SigningKey,
+  key: CompositeSigningKey,
   subject: string,
   d: DesignationRecord,
   day: string,
   sortKey: string = sk(subject, day),
 ): GrantRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.SuccessorClaim,
     successorClaimPayload(GROUP, subject, d.sortKey, sortKey),
@@ -1168,7 +1169,7 @@ function claim(
 }
 
 interface ClaimWorld extends World {
-  bobKey: SigningKey
+  bobKey: CompositeSigningKey
   /** creator designates Bob on 2026-04-01 for 30 days. */
   desig: DesignationRecord
   /** Bob's claim on 2026-05-01, exactly 30 days later. */
@@ -1265,7 +1266,7 @@ describe('verifyGrantChain: successor claims', () => {
       ...w.bobClaim,
       sortKey,
       signature: b64(
-        sign(
+        compositeSign(
           w.bobKey,
           SigningContext.RoleGrant,
           successorClaimPayload(GROUP, BOB, w.desig.sortKey, sortKey),

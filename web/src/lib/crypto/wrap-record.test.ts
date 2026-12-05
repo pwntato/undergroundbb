@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { wrapRecordPayload } from './group'
 import { makeKeyChange } from './own-history.testkit'
 import { checkWrapRecord, type WireWrapRecord } from './wrap-record'
@@ -16,7 +17,7 @@ const k0 = testSigningKey()
 const k1 = testSigningKey()
 
 function recordBy(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{
     wrapper: string
     member: string
@@ -43,7 +44,7 @@ function recordBy(
     wrapperUserId: wrapper,
     reason,
     day,
-    signature: b64(sign(key, SigningContext.WrapRecord, payload)),
+    signature: b64(compositeSign(key, SigningContext.WrapRecord, payload)),
   }
 }
 

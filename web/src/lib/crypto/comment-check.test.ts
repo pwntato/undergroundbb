@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { makeKeyChange } from './own-history.testkit'
 import { atOnSignedDay, checkCommentSignature, commentTimeSuspect } from './comment-check'
 import { signedPayload } from './payload'
@@ -17,7 +18,7 @@ const k0 = testSigningKey()
 const k1 = testSigningKey()
 
 function signed(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{ context: SigningContext; path: string; day: string; generation: number }> = {},
 ) {
   const payload = signedPayload(
@@ -28,7 +29,7 @@ function signed(
     over.day ?? DAY,
     CIPHERTEXT,
   )
-  return b64(sign(key, over.context ?? SigningContext.Comment, payload))
+  return b64(compositeSign(key, over.context ?? SigningContext.Comment, payload))
 }
 
 const unrotated = { signingPublicKey: b64(k0.publicKey), keyChanges: [] }

@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
-import { sign, SigningContext } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { compositeSign } from './composite.js'
 import { evaluatePin, pinPayload, type PinRecord } from './pin.js'
 import {
   evaluateVerification,
@@ -33,7 +34,7 @@ const bobKey = testSigningKey()
 
 function pinBy(signer: typeof k0, day: string): { pin: PinRecord; id: Uint8Array } {
   const payload = pinPayload(ME, BOB, signer.publicKey, wrap, [bobKey.publicKey], 0, day)
-  const signature = sign(signer, SigningContext.Pin, payload)
+  const signature = compositeSign(signer, SigningContext.Pin, payload)
   return {
     pin: {
       pinnedUserId: BOB,
@@ -343,7 +344,7 @@ describe('evaluatePin with a superseded signer', () => {
 describe('evaluateVerification with a superseded signer', () => {
   function record(day: string) {
     const payload = verificationPayload(ME, BOB, k0.publicKey, 'fp', day)
-    const signature = sign(k0, SigningContext.Verification, payload)
+    const signature = compositeSign(k0, SigningContext.Verification, payload)
     const rec: VerificationRecord = {
       verifiedUserId: BOB,
       fingerprint: 'fp',

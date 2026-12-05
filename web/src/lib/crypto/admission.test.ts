@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest'
 import { verifyAdmission, type AdmissionRecord } from './admission.js'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { compositeSign } from './composite.js'
 import {
   verifyGrantChain,
   type GrantAnchor,
@@ -44,7 +45,7 @@ function grant(
   ref: string,
   sortKey: string = sk(subject, day),
 ): GrantRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.RoleGrant,
     roleGrantPayload(GROUP, subject, role, sortKey, ref),
@@ -82,7 +83,7 @@ function world(extra: (w: Omit<World, 'chain'>) => GrantRecord[] = () => []): Wo
     creatorUserId: CREATOR,
     creatorSigningPublicKey: b64(creatorKey.publicKey),
     trustAnchorSignature: b64(
-      sign(
+      compositeSign(
         creatorKey,
         SigningContext.TrustAnchor,
         trustAnchorPayload(CREATOR, creatorKey.publicKey, GROUP),
@@ -157,7 +158,7 @@ function admission(w: World, o: Admit = {}): AdmissionRecord {
     inviterGrantRef: ref,
     day,
     generation: o.generation ?? 0,
-    signature: b64(sign(key, SigningContext.Admission, payload)),
+    signature: b64(compositeSign(key, SigningContext.Admission, payload)),
   }
 }
 

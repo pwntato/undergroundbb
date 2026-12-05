@@ -3,7 +3,8 @@ import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireComment, WireLiveComment, WireReaction } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { signedPayload } from '@/lib/crypto/payload'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedComment, OpenedReaction } from '@/lib/crypto/worker-protocol'
@@ -34,7 +35,7 @@ const DETAIL = {
   wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 } as unknown as GroupDetail
 
-function detailOf(id: string, key: SigningKey, username: string): UserDetail {
+function detailOf(id: string, key: CompositeSigningKey, username: string): UserDetail {
   return {
     userId: id,
     username,
@@ -46,14 +47,14 @@ function detailOf(id: string, key: SigningKey, username: string): UserDetail {
   }
 }
 
-function pinOf(id: string, key: SigningKey): PinRecord {
+function pinOf(id: string, key: CompositeSigningKey): PinRecord {
   const payload = pinPayload(ME, id, me.publicKey, WRAP, [key.publicKey], 0, '2026-10-01')
   return {
     pinnedUserId: id,
     signingPublicKeys: [b64(key.publicKey)],
     wrappingPublicKey: b64(WRAP),
     pinnerSigningPublicKey: b64(me.publicKey),
-    signature: b64(sign(me, SigningContext.Pin, payload)),
+    signature: b64(compositeSign(me, SigningContext.Pin, payload)),
     keyEpoch: 0,
     signedDay: '2026-10-01',
   }
@@ -76,7 +77,7 @@ function tombstone(path: string): WireComment {
 let counter = 0
 function wireComment(
   author: string,
-  key: SigningKey,
+  key: CompositeSigningKey,
   path: string,
   over: { generation?: number; signedDay?: string; context?: SigningContext } = {},
 ): WireLiveComment {
@@ -92,7 +93,7 @@ function wireComment(
     signedDay,
     nonce: b64(new Uint8Array(12)),
     ciphertext: b64(ciphertext),
-    signature: b64(sign(key, over.context ?? SigningContext.Comment, payload)),
+    signature: b64(compositeSign(key, over.context ?? SigningContext.Comment, payload)),
   }
 }
 
