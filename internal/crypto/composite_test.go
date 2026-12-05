@@ -167,6 +167,9 @@ func TestParseCompositePublicKey(t *testing.T) {
 		"one byte short":          k.PublicKey[:CompositePublicKeySize-1],
 		"one byte long":           append(append([]byte(nil), k.PublicKey...), 0),
 		"Ed25519 public key only": k.PublicKey[:ed25519.PublicKeySize],
+		// y = p + 3 encodes a real point of large order, but not in its
+		// canonical form (y = 3), so only the canonical check refuses it.
+		"non-canonical Ed25519 half": append(mustHexBytes(t, "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"), k.PublicKey[ed25519.PublicKeySize:]...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ParseCompositePublicKey(b); err == nil {
@@ -221,4 +224,16 @@ func TestCompositeRefusesSmallOrderEd25519Keys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mustHexBytes(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := new(edwards25519.Point).SetBytes(b); err != nil {
+		t.Fatalf("%s is not a point: %v", s, err)
+	}
+	return b
 }
