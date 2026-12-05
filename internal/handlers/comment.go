@@ -151,7 +151,7 @@ func (h *Handler) createComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SignedPayload(userID, groupID, db.CommentSortKeyPrefix+req.Path, uint64(req.Generation), req.SignedDay, ciphertext)
-	if !crypto.Verify(self.SigningPublicKey, crypto.ContextComment, payload, sig) {
+	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextComment, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against your current signing key", "bad_signature")
 		return
 	}

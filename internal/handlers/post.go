@@ -128,7 +128,7 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SignedPayload(userID, groupID, req.SortKey, uint64(req.Generation), day.Format("2006-01-02"), ciphertext)
-	if !crypto.Verify(self.SigningPublicKey, crypto.ContextPost, payload, sig) {
+	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextPost, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against your current signing key", "bad_signature")
 		return
 	}

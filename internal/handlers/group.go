@@ -278,7 +278,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	groupID := req.GroupID
 
 	anchorPayload := crypto.TrustAnchorPayload(userID, creator.SigningPublicKey, groupID)
-	if !crypto.Verify(creator.SigningPublicKey, crypto.ContextTrustAnchor, anchorPayload, trustAnchorSig) {
+	if !crypto.VerifyRecord(creator.SigningPublicKey, crypto.ContextTrustAnchor, anchorPayload, trustAnchorSig) {
 		WriteError(w, http.StatusBadRequest, "trustAnchorSignature: does not verify against the caller's current signing key")
 		return
 	}
@@ -306,7 +306,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	// caller-supplied value, since the caller cannot reference a grant that
 	// does not yet exist.
 	grantPayload := crypto.RoleGrantPayload(groupID, userID, models.RoleAdmin, rootGrantSortKey, "")
-	if !crypto.Verify(creator.SigningPublicKey, crypto.ContextRoleGrant, grantPayload, rootGrantSig) {
+	if !crypto.VerifyRecord(creator.SigningPublicKey, crypto.ContextRoleGrant, grantPayload, rootGrantSig) {
 		WriteError(w, http.StatusBadRequest, "rootGrantSignature: does not verify against the caller's current signing key")
 		return
 	}

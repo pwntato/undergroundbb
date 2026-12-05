@@ -148,7 +148,7 @@ func (h *Handler) readmitMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.AdmissionPayload(groupID, userID, subjectID, member.SigningPublicKey, member.WrappingPublicKey, req.InviteID, currentRef, req.Day, req.Generation)
-	if !crypto.Verify(signer.SigningPublicKey, crypto.ContextAdmission, payload, sig) {
+	if !crypto.VerifyRecord(signer.SigningPublicKey, crypto.ContextAdmission, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key and the member's current keys", "bad_signature")
 		return
 	}

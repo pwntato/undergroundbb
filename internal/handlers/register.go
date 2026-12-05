@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -235,14 +234,8 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	signingPub, err := decodeBase64Field(req.SigningPublicKey, ed25519.PublicKeySize, ed25519.PublicKeySize)
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "signingPublicKey: "+err.Error())
-		return
-	}
-	wrappingPub, err := decodeBase64Field(req.WrappingPublicKey, x25519PublicKeySize, x25519PublicKeySize)
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "wrappingPublicKey: "+err.Error())
+	signingPub, wrappingPub, ok := decodeIdentityKeys(w, req.SigningPublicKey, req.WrappingPublicKey, "signingPublicKey", "wrappingPublicKey")
+	if !ok {
 		return
 	}
 
@@ -357,6 +350,34 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 // exported size constant the way crypto/ed25519 does, so this is named here
 // rather than left as a bare 32.
 const x25519PublicKeySize = 32
+
+// decodeIdentityKeys decodes and checks a user's two public keys wherever a
+// client submits them (register, rotate-keys): the composite Ed25519 +
+// ML-DSA-65 signing key with crypto.ParseCompositePublicKey, and the X-Wing
+// wrapping key with crypto.ParseXWingPublicKey (#402, #406). Both refuse a
+// key whose classical half is small-order or low-order, so a stored identity
+// never holds a key that would let a forged signature through or make every
+// wrap to its owner fail. On failure it writes the 400 itself, naming the
+// field, and returns false.
+func decodeIdentityKeys(w http.ResponseWriter, signingB64, wrappingB64, signingField, wrappingField string) (signing, wrapping []byte, ok bool) {
+	signing, err := decodeBase64Field(signingB64, crypto.CompositePublicKeySize, crypto.CompositePublicKeySize)
+	if err == nil && crypto.ParseCompositePublicKey(signing) != nil {
+		err = errors.New("not a valid composite Ed25519 + ML-DSA-65 public key")
+	}
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, signingField+": "+err.Error())
+		return nil, nil, false
+	}
+	wrapping, err = decodeBase64Field(wrappingB64, crypto.XWingPublicKeySize, crypto.XWingPublicKeySize)
+	if err == nil && crypto.ParseXWingPublicKey(wrapping) != nil {
+		err = errors.New("not a valid X-Wing public key")
+	}
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, wrappingField+": "+err.Error())
+		return nil, nil, false
+	}
+	return signing, wrapping, true
+}
 
 // decodeBase64Field decodes a standard-padded base64 field, rejecting an
 // empty string, any decoded length over maxLen, and -- when wantLen is

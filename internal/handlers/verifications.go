@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxVerificationBodyBytes    = 4 * 1024
+	maxVerificationBodyBytes    = 8 * 1024
 	defaultVerificationPageSize = 100
 	maxVerificationPageSize     = 200
 )
@@ -80,8 +80,8 @@ func (h *Handler) putVerification(w http.ResponseWriter, r *http.Request) {
 	}
 	dec := base64.StdEncoding.DecodeString
 	signer, err := dec(req.VerifierSigningPublicKey)
-	if err != nil || len(signer) != ed25519.PublicKeySize {
-		WriteError(w, http.StatusBadRequest, "verifierSigningPublicKey: must be a base64 32-byte key")
+	if err != nil || len(signer) != crypto.CompositePublicKeySize {
+		WriteError(w, http.StatusBadRequest, "verifierSigningPublicKey: must be a base64 composite signing key")
 		return
 	}
 	sig, err := dec(req.Signature)
@@ -119,7 +119,7 @@ func (h *Handler) putVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.VerificationPayload(userID, verifiedID, signer, req.Fingerprint, req.SignedDay)
-	if !crypto.Verify(verifier.SigningPublicKey, crypto.ContextVerification, payload, sig) {
+	if !crypto.VerifyRecord(verifier.SigningPublicKey, crypto.ContextVerification, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify")
 		return
 	}

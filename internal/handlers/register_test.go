@@ -97,8 +97,8 @@ func validRegisterRequest(username string) registerRequest {
 	return registerRequest{
 		Username:          username,
 		UserID:            id,
-		SigningPublicKey:  b64(32),
-		WrappingPublicKey: b64(32),
+		SigningPublicKey:  base64.StdEncoding.EncodeToString(newSigningPub()),
+		WrappingPublicKey: base64.StdEncoding.EncodeToString(newWrappingPub()),
 
 		Salt:               b64(16),
 		Argon2Params:       params,

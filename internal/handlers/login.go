@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -234,7 +233,7 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sig, err := base64.StdEncoding.DecodeString(req.Signature)
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil || len(sig) != crypto.CompositeSignatureSize {
 		WriteError(w, http.StatusBadRequest, "signature: must be valid base64 of the correct length")
 		return
 	}
@@ -282,7 +281,9 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		// it again until this check does).
 	}
 
-	if !crypto.Verify(user.SigningPublicKey, crypto.ContextLoginChallenge, nonce, sig) {
+	// Both halves must verify (#406): a valid Ed25519 half with a broken
+	// ML-DSA half is a failed signature and counts toward the lockout.
+	if !crypto.CompositeVerify(user.SigningPublicKey, crypto.ContextLoginChallenge, nonce, sig) {
 		if err := h.db.RecordFailedVerify(r.Context(), userID, lockThreshold, lockDuration); err != nil {
 			WriteInternalError(w, r, err, "could not process verification")
 			return

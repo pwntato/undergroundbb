@@ -107,7 +107,7 @@ func (h *Handler) dmCreateInput(w http.ResponseWriter, r *http.Request, req *cre
 	// client showed the fingerprint of these, and the recipient's client checks them again.
 	payload := crypto.AdmissionPayload(req.GroupID, userID, body.RecipientUserID, recipient.SigningPublicKey, recipient.WrappingPublicKey,
 		body.RequestID, req.RootGrantSortKey, body.Admission.Day, 0)
-	if !crypto.Verify(creatorSigningKey, crypto.ContextAdmission, payload, sig) {
+	if !crypto.VerifyRecord(creatorSigningKey, crypto.ContextAdmission, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "dm.admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return nil, false
 	}

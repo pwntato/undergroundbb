@@ -146,7 +146,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.JoinRequestPayload(req.RequestID, groupID, userID, requester.SigningPublicKey, requester.WrappingPublicKey)
-	if !crypto.Verify(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
+	if !crypto.VerifyRecord(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against the caller's current keys", "bad_signature")
 		return
 	}
@@ -476,7 +476,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.Ed25519PublicKey, jr.X25519PublicKey,
 		jr.RequestID, currentRef, req.Admission.Day, req.Generation)
-	if !crypto.Verify(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
+	if !crypto.VerifyRecord(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}

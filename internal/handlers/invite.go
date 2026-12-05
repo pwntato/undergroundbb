@@ -200,7 +200,7 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := crypto.InviteCreationPayload(req.InviteID, groupID, inviter.SigningPublicKey, req.ExpiresAt)
-	if !crypto.Verify(inviter.SigningPublicKey, crypto.ContextInvite, payload, creationSig) {
+	if !crypto.VerifyRecord(inviter.SigningPublicKey, crypto.ContextInvite, payload, creationSig) {
 		WriteError(w, http.StatusBadRequest, "creationSignature: does not verify against the caller's current signing key")
 		return
 	}
@@ -517,7 +517,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	// Step 1's signature, checked BEFORE the expiry -- see this handler's
 	// own doc comment for why the order is load-bearing, not stylistic.
 	creationPayload := crypto.InviteCreationPayload(inviteID, invite.GroupID, invite.InviterSigningPublicKey, invite.ExpiresAt)
-	if !crypto.Verify(invite.InviterSigningPublicKey, crypto.ContextInvite, creationPayload, invite.CreationSignature) {
+	if !crypto.VerifyRecord(invite.InviterSigningPublicKey, crypto.ContextInvite, creationPayload, invite.CreationSignature) {
 		WriteError(w, http.StatusBadRequest, "invite's own creation signature does not verify -- this invite cannot be trusted")
 		return
 	}
@@ -539,7 +539,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	acceptancePayload := crypto.InviteAcceptancePayload(inviteID, invitee.SigningPublicKey, invitee.WrappingPublicKey)
-	if !crypto.Verify(invitee.SigningPublicKey, crypto.ContextInvite, acceptancePayload, acceptanceSig) {
+	if !crypto.VerifyRecord(invitee.SigningPublicKey, crypto.ContextInvite, acceptancePayload, acceptanceSig) {
 		WriteError(w, http.StatusBadRequest, "acceptanceSignature: does not verify against the caller's current keys")
 		return
 	}
@@ -844,7 +844,7 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	admissionPayload := crypto.AdmissionPayload(match.GroupID, userID, match.InvitedUserID,
 		match.InvitedEd25519PublicKey, match.InvitedX25519PublicKey, inviteID, currentRef, req.Admission.Day, req.Generation)
-	if !crypto.Verify(inviter.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
+	if !crypto.VerifyRecord(inviter.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}

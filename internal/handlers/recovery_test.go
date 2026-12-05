@@ -15,7 +15,6 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"github.com/pwntato/undergroundbb/internal/config"
-	"github.com/pwntato/undergroundbb/internal/crypto"
 	"github.com/pwntato/undergroundbb/internal/idgen"
 	"github.com/pwntato/undergroundbb/internal/models"
 )
@@ -50,10 +49,7 @@ type recoveryFixture struct {
 // endpoints.
 func registerWithRecoveryCode(t *testing.T, h *Handler) recoveryFixture {
 	t.Helper()
-	pub, _, err := crypto.GenerateSigningKey()
-	if err != nil {
-		t.Fatalf("GenerateSigningKey: %v", err)
-	}
+	pub := newSigningPub()
 
 	const code = "TESTCODE-1234-5678-ABCD-EFGHJK"
 	verifierSalt := []byte("recovery-verifier-salt!")
@@ -463,8 +459,8 @@ func writeLegacyAccount(t *testing.T, table string, ddb *dynamodb.Client) (usern
 	user := models.User{
 		Record:             models.Record{PK: "USER#" + userID, SK: "PROFILE", Type: "User"},
 		Username:           username,
-		SigningPublicKey:   make([]byte, 32),
-		WrappingPublicKey:  make([]byte, 32),
+		SigningPublicKey:   newSigningPub(),
+		WrappingPublicKey:  newWrappingPub(),
 		Salt:               []byte("legacy-salt"),
 		Argon2Params:       models.Argon2Params{MemoryKiB: 65536, Iterations: 3, Parallelism: 1},
 		WrappedPrivateKeys: models.WrappedBlob{Nonce: make([]byte, 12), Ciphertext: []byte("legacy-ciphertext")},

@@ -341,7 +341,7 @@ func TestListJoinRequestsReturnsPendingRequestsWithTheirSignedKeys(t *testing.T)
 	}
 	// The approver's client verifies this itself.
 	sig, _ := base64.StdEncoding.DecodeString(e.Signature)
-	if !crypto.Verify(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
+	if !crypto.VerifyRecord(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
 		t.Error("the listed signature does not verify against the listed request id, group and keys")
 	}
 	if e.Day != time.Now().UTC().Format("2006-01-02") {
@@ -503,7 +503,7 @@ func TestApproveJoinRequestAdmitsTheRequesterAndStoresTheAdmission(t *testing.T)
 	admSig, _ := base64.StdEncoding.DecodeString(rec2.Signature)
 	admPayload := crypto.AdmissionPayload(f.groupID, f.admin.userID, f.requester.userID, f.requester.signPub, f.requester.wrapPub,
 		rec2.InviteID, rec2.InviterGrantRef, rec2.Day, rec2.Generation)
-	if !crypto.Verify(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
+	if !crypto.VerifyRecord(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
 		t.Error("the stored admission does not verify under the approver's key from its own listed fields")
 	}
 	// The approved user is now in the group's own listing.

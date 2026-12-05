@@ -15,7 +15,10 @@ import (
 )
 
 const (
-	maxPinBodyBytes    = 16 * 1024
+	// maxPinBodyBytes fits maxPinSigningKeys composite signing keys (1984
+	// bytes, about 2.6 KB each in base64), plus the X-Wing wrapping key and
+	// the pinner's own signing key.
+	maxPinBodyBytes    = 192 * 1024
 	maxPinSigningKeys  = 64
 	defaultPinPageSize = 100
 	maxPinPageSize     = 200
@@ -116,8 +119,8 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	for _, k := range req.SigningPublicKeys {
 		b, err := dec(k)
-		if err != nil || len(b) != ed25519.PublicKeySize {
-			WriteError(w, http.StatusBadRequest, "signingPublicKeys: each must be a base64 32-byte key")
+		if err != nil || len(b) != crypto.CompositePublicKeySize {
+			WriteError(w, http.StatusBadRequest, "signingPublicKeys: each must be a base64 composite signing key")
 			return
 		}
 		if seen[string(b)] {
@@ -128,13 +131,13 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 		keys = append(keys, b)
 	}
 	wrapping, err := dec(req.WrappingPublicKey)
-	if err != nil || len(wrapping) != 32 {
-		WriteError(w, http.StatusBadRequest, "wrappingPublicKey: must be a base64 32-byte key")
+	if err != nil || len(wrapping) != crypto.XWingPublicKeySize {
+		WriteError(w, http.StatusBadRequest, "wrappingPublicKey: must be a base64 X-Wing key")
 		return
 	}
 	signer, err := dec(req.PinnerSigningPublicKey)
-	if err != nil || len(signer) != ed25519.PublicKeySize {
-		WriteError(w, http.StatusBadRequest, "pinnerSigningPublicKey: must be a base64 32-byte key")
+	if err != nil || len(signer) != crypto.CompositePublicKeySize {
+		WriteError(w, http.StatusBadRequest, "pinnerSigningPublicKey: must be a base64 composite signing key")
 		return
 	}
 	sig, err := dec(req.Signature)
@@ -174,7 +177,7 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.PinPayload(userID, pinnedID, signer, wrapping, keys, req.KeyEpoch, req.SignedDay)
-	if !crypto.Verify(pinner.SigningPublicKey, crypto.ContextPin, payload, sig) {
+	if !crypto.VerifyRecord(pinner.SigningPublicKey, crypto.ContextPin, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify")
 		return
 	}

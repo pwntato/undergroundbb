@@ -272,7 +272,7 @@ func (h *Handler) changeMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.RoleGrantPayload(groupID, subjectID, req.Role, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.Verify(grantor.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.VerifyRecord(grantor.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}
@@ -525,7 +525,7 @@ func (h *Handler) buildLeaveDemotion(
 		return nil, http.StatusInternalServerError, "", "could not leave group"
 	}
 	payload := crypto.RoleGrantPayload(groupID, userID, models.RoleMember, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.Verify(self.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		return nil, http.StatusBadRequest, "", "signature: does not verify against the caller's current signing key"
 	}
 	return &db.LeaveDemotion{
@@ -1010,7 +1010,7 @@ func (h *Handler) verifyRotationStart(ctx context.Context, removerID, groupID, s
 		return nil, 0, removeRejection{http.StatusInternalServerError, ""}, "could not start the rotation"
 	}
 	payload := crypto.RotationStartPayload(groupID, removerID, subjectID, currentGeneration+1)
-	if !crypto.Verify(remover.SigningPublicKey, crypto.ContextRotationStart, payload, sig) {
+	if !crypto.VerifyRecord(remover.SigningPublicKey, crypto.ContextRotationStart, payload, sig) {
 		return nil, 0, removeRejection{http.StatusBadRequest, "bad_signature"}, "rotation.startSignature: does not verify against the caller's current signing key"
 	}
 	// keyEpoch is the starter's KeyEpoch, which the start's own re-wrap records
@@ -1084,7 +1084,7 @@ func (h *Handler) buildRemoveDemotion(ctx context.Context, removerID, groupID, s
 		return nil, removeRejection{http.StatusInternalServerError, ""}, "could not remove member"
 	}
 	payload := crypto.RoleGrantPayload(groupID, subjectID, models.RoleMember, req.GrantSortKey, req.GrantorGrantRef)
-	if !crypto.Verify(remover.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
+	if !crypto.VerifyRecord(remover.SigningPublicKey, crypto.ContextRoleGrant, payload, sig) {
 		return nil, removeRejection{http.StatusBadRequest, "bad_signature"}, "signature: does not verify against the caller's current signing key"
 	}
 	return &db.RemoveDemotion{GrantSortKey: req.GrantSortKey, SigningPublicKey: remover.SigningPublicKey, Signature: sig}, removeRejection{}, ""
