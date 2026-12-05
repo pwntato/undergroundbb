@@ -40,9 +40,10 @@ in plaintext elsewhere.
 
 **Interim halves (#402, #406 until #403, #407).** The account holds the full keys, and the server
 refuses any identity key that does not parse as one (`ParseCompositePublicKey`,
-`ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Login,
-key rotation, pins, verifications and fingerprints use the full keys. Every other record is still
-signed and checked with the composite key's **Ed25519 half** (`VerifyRecord`, `verifyRecord`), and
+`ParseXWingPublicKey`; `isValidCompositePublicKey`, `isValidXWingPublicKey` in the client). Login
+and key rotation sign with the full composite key; pins, verifications and fingerprints name or hash
+the full keys. Every other signature, pins and verifications included, is still made and checked
+with the composite key's **Ed25519 half** (`VerifyRecord`, `verifyRecord`), and
 group keys are still wrapped to the X-Wing key's **X25519 half** (`wrapToIdentity`, only after the
 whole served key passes the X-Wing check). Each half comes from the same seed as the full key, so
 #403 and #407 switch those call sites without a new key. There is no migration: prod is wiped before
