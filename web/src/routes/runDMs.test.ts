@@ -23,7 +23,7 @@ import {
   type DMMaterial,
   type StartDMDeps,
 } from './runDMs'
-import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const ME = '22222222-2222-4222-8222-222222222222'
@@ -542,6 +542,16 @@ describe('prepareAcceptDM', () => {
     const sender = person()
     const good = incoming(sender)
     const out = await prepareAcceptDM(acceptDeps(sender), { ...good, ...change })
+    expect(out).toEqual({ ok: false, kind: 'badAdmission' })
+  })
+
+  it('refuses an admission with a broken ML-DSA half under a valid Ed25519 half (#407)', async () => {
+    const sender = person()
+    const good = incoming(sender)
+    const out = await prepareAcceptDM(acceptDeps(sender), {
+      ...good,
+      admissionSignature: breakMLDSAHalf(good.admissionSignature),
+    })
     expect(out).toEqual({ ok: false, kind: 'badAdmission' })
   })
 

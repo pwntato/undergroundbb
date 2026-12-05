@@ -13,7 +13,7 @@ import {
   verificationPayload,
   type VerificationRecord,
 } from './verification.js'
-import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -86,6 +86,11 @@ describe('evaluateVerification', () => {
 
   it('a valid record is changed, not verified, when the served fingerprint cannot be computed', () => {
     expect(evaluate(makeRecord(), null)).toBe('changed')
+  })
+
+  it('a broken ML-DSA half under a valid Ed25519 half is bad-signature (#407)', () => {
+    const r = makeRecord()
+    expect(evaluate({ ...r, signature: breakMLDSAHalf(r.signature) })).toBe('bad-signature')
   })
 
   it('a record signed by another key is bad-signature, never none', () => {

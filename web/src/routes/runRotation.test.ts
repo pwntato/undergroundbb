@@ -46,6 +46,7 @@ import { CLOCK_SKEW_MESSAGE } from './replyState'
 import { approveFailureMessage, prepareApprove, runApprove, type ApproveDeps } from './runApprove'
 import { base64ToBytes } from '@/lib/crypto/base64'
 import {
+  breakMLDSAHalf,
   fixedWrappingPublicKey,
   testSigningKey,
   type TestSigningKey as SigningKey,
@@ -1146,6 +1147,14 @@ describe('runRotation', () => {
         'does not verify',
       ],
       [
+        'a link has a broken ML-DSA half (#407)',
+        (f) => {
+          const l = removalLink(0)
+          f.links = [{ ...l, startSignature: breakMLDSAHalf(l.startSignature!) }]
+        },
+        'does not verify',
+      ],
+      [
         'a link names someone else than the signature covers',
         (f) => (f.links = [removalLink(0, { signedFor: { removed: 'someone-else' } })]),
         'does not verify',
@@ -1607,6 +1616,13 @@ describe('runRotation', () => {
 
     it.each([
       ['another signer', (f: Fake, r: Person) => resumedBy(f, r, { signer: testSigningKey() })],
+      [
+        'the starter with a broken ML-DSA half (#407)',
+        (f: Fake, r: Person) => {
+          resumedBy(f, r)
+          f.marker = { ...f.marker!, startSignature: breakMLDSAHalf(f.marker!.startSignature!) }
+        },
+      ],
       ['another subject', (f: Fake, r: Person) => resumedBy(f, r, { signedFor: { removed: 'x' } })],
       [
         'another generation',
@@ -1698,6 +1714,20 @@ describe('runRotation', () => {
     // marker into ITS OWN new signature, so a leaver's key the server merely
     // served (first sight) is not enough.
     describe("trusting the leaver's key before signing their removal", () => {
+      it("takes nothing over when the leaver's signature has a broken ML-DSA half (#407)", async () => {
+        const control = new Fake()
+        leftBehind(control, 'admission')
+        await runRotation(control.deps(), GROUP)
+        expect(control.mints).toBe(1)
+
+        const f = new Fake()
+        leftBehind(f, 'admission')
+        f.marker = { ...f.marker!, startSignature: breakMLDSAHalf(f.marker!.startSignature!) }
+        expect((await runRotation(f.deps(), GROUP)).status).toBe('incomplete')
+        expect(f.mints).toBe(0)
+        expect(f.takeOvers).toEqual([])
+      })
+
       it('takes over for a leaver who has since rotated: the chain carries their admission to the served keys', async () => {
         const f = new Fake()
         const leaver = leftBehind(f, 'admission')
@@ -3006,6 +3036,22 @@ describe('a self re-key rotation (#62)', () => {
     [
       'an approval signed by another key',
       () => rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED, signer: testSigningKey() }),
+      'does not verify',
+    ],
+    [
+      'an approval with a broken ML-DSA half (#407)',
+      () => {
+        const m = rekeyMarker(1, { reason: 'approval', rekeyed: REMOVED })
+        return { ...m, startSignature: breakMLDSAHalf(m.startSignature!) }
+      },
+      'does not verify',
+    ],
+    [
+      'a self re-key with a broken ML-DSA half (#407)',
+      () => {
+        const m = rekeyMarker(1)
+        return { ...m, startSignature: breakMLDSAHalf(m.startSignature!) }
+      },
       'does not verify',
     ],
     [

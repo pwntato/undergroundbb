@@ -13,7 +13,7 @@ import {
   type PinRecord,
   type ServedUserKeys,
 } from './pin.js'
-import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -170,6 +170,13 @@ describe('evaluatePin', () => {
     for (let i = 0; i < sig.length; i++) sig[i] = atob(pin.signature).charCodeAt(i)
     sig[0] = sig[0]! ^ 1
     expect(run({ ...pin, signature: b64(sig) }, served(bob, []))).toBe('bad-signature')
+  })
+
+  it('a broken ML-DSA half under a valid Ed25519 half is bad-signature (#407)', () => {
+    const pin = makePin()
+    expect(run({ ...pin, signature: breakMLDSAHalf(pin.signature) }, served(bob, []))).toBe(
+      'bad-signature',
+    )
   })
 
   it('a pin rewritten by the server to match a substituted key is bad-signature', () => {

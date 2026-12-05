@@ -23,7 +23,7 @@ import {
   successorDesignationPayload,
   trustAnchorPayload,
 } from './group.js'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const CREATOR = 'c0000000-0000-4000-8000-000000000001'
@@ -1575,5 +1575,55 @@ describe('verifyGrantChain: successor claims', () => {
       const input = cw(w, { grants: [...w.input.grants, next], now: at('2026-04-29T00:00:00Z') })
       expect(verdictOf(input, next).valid).toBe(false)
     })
+  })
+})
+
+// #407: every record in the chain is composite-signed, so a valid Ed25519
+// half does not carry a broken ML-DSA half.
+describe('verifyGrantChain: a broken ML-DSA half', () => {
+  it('fails the trust anchor, and with it the whole chain', () => {
+    const w = world()
+    const r = verifyGrantChain({
+      ...w.input,
+      anchor: { ...w.anchor, trustAnchorSignature: breakMLDSAHalf(w.anchor.trustAnchorSignature) },
+    })
+    expect(r.anchorValid).toBe(false)
+    expect(r.verdicts.get(w.root.sortKey)!.valid).toBe(false)
+  })
+
+  it('fails the root grant', () => {
+    const w = world()
+    const root = { ...w.root, signature: breakMLDSAHalf(w.root.signature) }
+    const input: GrantChainInput = {
+      ...w.input,
+      grants: w.input.grants.map((g) => (g.sortKey === root.sortKey ? root : g)),
+    }
+    expect(verdictOf(input, root).valid).toBe(false)
+  })
+
+  it('fails a role grant', () => {
+    const w = world()
+    const bob = grant(w.aliceKey, BOB, 'member', ALICE, '2026-03-05', w.aliceAdmin.sortKey)
+    const broken = { ...bob, signature: breakMLDSAHalf(bob.signature) }
+    expect(verdictOf(withGrants(w, broken), broken).valid).toBe(false)
+  })
+
+  it('fails a self-demotion on leave', () => {
+    const w = world()
+    const d = grant(w.aliceKey, ALICE, 'member', ALICE, '2026-03-06', w.aliceAdmin.sortKey)
+    const broken = { ...d, signature: breakMLDSAHalf(d.signature) }
+    expect(verdictOf(withGrants(w, broken), broken).valid).toBe(false)
+  })
+
+  it('fails a successor designation, so its claim does not verify', () => {
+    const w = claimWorld()
+    const desig = { ...w.desig, signature: breakMLDSAHalf(w.desig.signature) }
+    expect(verdictOf(cw(w, { designations: [desig] }), w.bobClaim).valid).toBe(false)
+  })
+
+  it('fails a successor claim', () => {
+    const w = claimWorld()
+    const broken = { ...w.bobClaim, signature: breakMLDSAHalf(w.bobClaim.signature) }
+    expect(verdictOf(cw(w, { grants: [w.root, w.aliceAdmin, broken] }), broken).valid).toBe(false)
   })
 })

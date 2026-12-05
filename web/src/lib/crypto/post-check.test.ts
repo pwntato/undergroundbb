@@ -12,7 +12,7 @@ import {
   postTimeSuspect,
   sortKeyDay,
 } from './post-check'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const AUTHOR = 'b0000000-0000-4000-8000-000000000002'
@@ -88,6 +88,13 @@ describe('checkPostSignature', () => {
     })
     expect(check(postBy(k0), unrotated, { groupId: AUTHOR })).toEqual({ kind: 'invalid' })
     expect(check(postBy(k0), unrotated, { authorUserId: GROUP })).toEqual({ kind: 'invalid' })
+  })
+
+  it('is invalid when the ML-DSA half is broken and the Ed25519 half is not (#407)', () => {
+    const post = postBy(k0)
+    expect(check({ ...post, signature: breakMLDSAHalf(post.signature) })).toEqual({
+      kind: 'invalid',
+    })
   })
 
   it('is invalid when signed by a key that is not the author’s', () => {

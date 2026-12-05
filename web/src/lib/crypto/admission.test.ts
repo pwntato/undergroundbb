@@ -19,6 +19,7 @@ import { buildOwnKeyHistory, type OwnKeyHistory } from './own-history.js'
 import { makeKeyChange, wrapForEpoch } from './own-history.testkit.js'
 import { admissionPayload, roleGrantPayload, trustAnchorPayload } from './group.js'
 import {
+  breakMLDSAHalf,
   fixedWrappingPublicKey,
   testSigningKey,
   type TestSigningKey as SigningKey,
@@ -325,6 +326,12 @@ describe('verifyAdmission: the record must be about this member', () => {
 })
 
 describe('verifyAdmission: the inviter must have held the role, and the signature must be theirs', () => {
+  it('rejects a broken ML-DSA half under a valid Ed25519 half (#407)', () => {
+    const w = world()
+    const good = admission(w)
+    rejected(check(w, { ...good, signature: breakMLDSAHalf(good.signature) }), /signature/)
+  })
+
   it('rejects a signature by someone other than the named inviter', () => {
     const w = world()
     rejected(check(w, admission(w, { inviterKey: testSigningKey() })), /signature/)

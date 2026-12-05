@@ -20,7 +20,7 @@ import {
 } from './own-history.js'
 import { keysOnDay } from './grant-chain.js'
 import { makeKeyChange, rowId, wrapForEpoch } from './own-history.testkit.js'
-import { fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -91,6 +91,23 @@ describe('buildOwnKeyHistory', () => {
         rosters: [],
       }),
     ).toBeNull()
+  })
+
+  it('rejects a link with the ML-DSA half of either signature broken (#407)', () => {
+    const a = makeKeyChange({ userId: ME, from: k0, to: k1, epoch: 1, day: '2026-10-01' })
+    for (const broken of [
+      { ...a.change, oldSignature: breakMLDSAHalf(a.change.oldSignature) },
+      { ...a.change, newSignature: breakMLDSAHalf(a.change.newSignature) },
+    ]) {
+      expect(
+        buildOwnKeyHistory({
+          userId: ME,
+          ownSigningKey: k1.publicKey,
+          changes: [broken],
+          rosters: [],
+        }),
+      ).toBeNull()
+    }
   })
 
   it('rejects a link whose new-key signature does not verify', () => {

@@ -5,7 +5,7 @@ import { type CompositeSigningKey, compositeSign } from './composite'
 import { wrapRecordPayload } from './group'
 import { makeKeyChange } from './own-history.testkit'
 import { checkWrapRecord, type WireWrapRecord } from './wrap-record'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ADMIN = 'b0000000-0000-4000-8000-000000000002'
@@ -94,6 +94,11 @@ describe('checkWrapRecord', () => {
   it('is invalid when signed for another member or another group', () => {
     expect(check(recordBy(k0, { member: ADMIN }))).toEqual({ kind: 'invalid' })
     expect(check(recordBy(k0, { group: MEMBER }))).toEqual({ kind: 'invalid' })
+  })
+
+  it('is invalid when the ML-DSA half is broken and the Ed25519 half is not (#407)', () => {
+    const r = recordBy(k0)
+    expect(check({ ...r, signature: breakMLDSAHalf(r.signature) })).toEqual({ kind: 'invalid' })
   })
 
   it('is invalid when signed by a key that is not the wrapper’s', () => {

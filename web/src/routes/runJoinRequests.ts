@@ -235,18 +235,18 @@ async function inspect(
   if (request.userId === deps.selfUserId) {
     return { ok: false, kind: 'rejected', message: 'You cannot approve your own request.' }
   }
-  let edKey: Uint8Array
+  let signingKey: Uint8Array
   let xKey: Uint8Array
   let signature: Uint8Array
   try {
-    edKey = base64ToBytes(request.signingPublicKey)
+    signingKey = base64ToBytes(request.signingPublicKey)
     xKey = base64ToBytes(request.wrappingPublicKey)
     signature = base64ToBytes(request.signature)
   } catch {
     return { ok: false, kind: 'badSignature' }
   }
-  const payload = joinRequestPayload(request.requestId, groupId, request.userId, edKey, xKey)
-  if (!compositeVerify(edKey, SigningContext.JoinRequest, payload, signature)) {
+  const payload = joinRequestPayload(request.requestId, groupId, request.userId, signingKey, xKey)
+  if (!compositeVerify(signingKey, SigningContext.JoinRequest, payload, signature)) {
     return { ok: false, kind: 'badSignature' }
   }
 
@@ -299,7 +299,7 @@ async function inspect(
     signingKeys,
     firstSight: verdict === 'first-sight',
     // Of the keys the requester SIGNED, which the check above made equal to the served ones.
-    fingerprint: fingerprint(edKey, xKey),
+    fingerprint: fingerprint(signingKey, xKey),
   }
 }
 

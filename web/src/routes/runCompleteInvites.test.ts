@@ -10,7 +10,11 @@ import {
   type CompleteInvitesDeps,
   type OwnMembershipForCompletion,
 } from './runCompleteInvites'
-import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
+import {
+  breakMLDSAHalf,
+  fixedSigningKey,
+  fixedWrappingPublicKey,
+} from '@/lib/crypto/identity.testkit'
 
 const USER_ID = 'inviter-uuid-1'
 const GROUP_ID = 'group-uuid-1'
@@ -120,6 +124,21 @@ describe('runCompleteInvites', () => {
   // and the invite must be skipped (not completed) rather than wrapping to
   // a key nobody actually signed for. Without this check, a corrupted or
   // maliciously altered stored row would silently be trusted.
+  it('skips an invite whose acceptance signature has a broken ML-DSA half (#407)', async () => {
+    const invite = realPendingInvite()
+    const broken: PendingInviteCompletion = {
+      ...invite,
+      acceptanceSignature: breakMLDSAHalf(invite.acceptanceSignature),
+    }
+    const deps = makeDeps({
+      pendingInviteCompletions: vi.fn().mockResolvedValue({ invites: [broken] }),
+    })
+    expect(await runCompleteInvites(deps)).toEqual([
+      { inviteId: INVITE_ID, ok: false, reason: 'acceptance signature does not verify' },
+    ])
+    expect(deps.completeInvite).not.toHaveBeenCalled()
+  })
+
   it('skips an invite whose acceptance signature does not verify', async () => {
     const invite = realPendingInvite()
     const tampered: PendingInviteCompletion = {

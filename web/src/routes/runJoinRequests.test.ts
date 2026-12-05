@@ -20,7 +20,7 @@ import {
   type JoinApprovalDeps,
   type RequestToJoinDeps,
 } from './runJoinRequests'
-import { testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const SELF = '22222222-2222-4222-8222-222222222222'
@@ -294,6 +294,18 @@ describe('prepareJoinApproval', () => {
     const p = person()
     const out = await prepareJoinApproval(approvalDeps(p, { pins: [pinOf(p)] }), GROUP, entryFor(p))
     expect(out).toMatchObject({ ok: true, firstSight: false })
+  })
+
+  it('refuses a broken ML-DSA half under a valid Ed25519 half (#407)', async () => {
+    const p = person()
+    const deps = approvalDeps(p)
+    const entry = entryFor(p)
+    const broken = { ...entry, signature: breakMLDSAHalf(entry.signature) }
+    expect(await prepareJoinApproval(deps, GROUP, broken)).toMatchObject({
+      ok: false,
+      kind: 'badSignature',
+    })
+    expect(deps.getUsers).not.toHaveBeenCalled()
   })
 
   it('refuses a signature made by someone else, before reading anything about them', async () => {

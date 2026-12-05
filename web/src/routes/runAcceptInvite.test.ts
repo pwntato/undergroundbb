@@ -13,7 +13,11 @@ import {
   verifyInvite,
   type RunAcceptInviteDeps,
 } from './runAcceptInvite'
-import { fixedSigningKey, fixedWrappingPublicKey } from '@/lib/crypto/identity.testkit'
+import {
+  breakMLDSAHalf,
+  fixedSigningKey,
+  fixedWrappingPublicKey,
+} from '@/lib/crypto/identity.testkit'
 
 const INVITE_ID = 'invite-uuid-1'
 const GROUP_ID = 'group-uuid-1'
@@ -79,6 +83,18 @@ describe('verifyInvite', () => {
     const { invite } = realInvite()
     const tampered: GetInviteResponse = { ...invite, groupId: 'a-different-group-id' }
     expect(verifyInvite(INVITE_ID, tampered, undefined)).toEqual({
+      ok: false,
+      reason: 'signatureInvalid',
+    })
+  })
+
+  it('rejects a creation signature with a broken ML-DSA half (#407)', () => {
+    const { invite } = realInvite()
+    const broken: GetInviteResponse = {
+      ...invite,
+      creationSignature: breakMLDSAHalf(invite.creationSignature),
+    }
+    expect(verifyInvite(INVITE_ID, broken, undefined)).toEqual({
       ok: false,
       reason: 'signatureInvalid',
     })
