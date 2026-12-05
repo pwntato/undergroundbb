@@ -13,11 +13,11 @@ const ME = 'a0000000-0000-4000-8000-000000000001'
 const SUBJECT = 'b0000000-0000-4000-8000-000000000002'
 const GROUP = 'g0000000-0000-4000-8000-000000000009'
 const MY_GRANT = `GRANT#2026-10-02T00:00:00Z#${ME}`
-const OWN_KEY = { ephemeralPub: 'e0', nonce: 'n0', ciphertext: 'c0' }
+const OWN_KEY = { kemCiphertext: 'e0', nonce: 'n0', ciphertext: 'c0' }
 const MINTED = {
   generation: 4,
   link: { nonce: 'ln', ciphertext: 'lc' },
-  removerWrappedKey: { ephemeralPub: 'e1', nonce: 'n1', ciphertext: 'c1' },
+  removerWrappedKey: { kemCiphertext: 'e1', nonce: 'n1', ciphertext: 'c1' },
   startSignature: 'start-sig',
 }
 

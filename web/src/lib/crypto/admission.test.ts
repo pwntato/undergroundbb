@@ -153,7 +153,7 @@ function admission(w: World, o: Admit = {}): AdmissionRecord {
     inviterUserId: inviter,
     inviteId,
     inviteeEd25519PublicKey: b64(ed),
-    inviteeX25519PublicKey: b64(x),
+    inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
     generation: o.generation ?? 0,
@@ -313,7 +313,7 @@ describe('verifyAdmission: the record must be about this member', () => {
 
   it.each([
     ['inviteeEd25519PublicKey', 'AAAA'],
-    ['inviteeX25519PublicKey', '!!!'],
+    ['inviteeWrappingPublicKey', '!!!'],
     ['signature', ''],
     ['day', '2026-13-40'],
     ['day', '10/03/2026'],

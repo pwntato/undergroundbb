@@ -24,7 +24,7 @@ const me = testSigningKey()
 const aliceKey = testSigningKey()
 const WRAP = fixedWrappingPublicKey(5)
 
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const DETAIL = {
   groupId: GROUP,
   role: 'member',

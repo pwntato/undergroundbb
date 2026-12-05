@@ -259,7 +259,7 @@ export interface ReactDeps {
     readonly target: string
     readonly generation: number
     readonly reactionGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: NonNullable<SealContext['chain']>
     readonly index: number
   }) => Promise<SealedReaction>

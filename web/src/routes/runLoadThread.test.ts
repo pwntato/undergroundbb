@@ -31,7 +31,7 @@ const DETAIL = {
   groupId: GROUP,
   role: 'member',
   generation: 0,
-  wrappedGroupKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+  wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 } as unknown as GroupDetail
 
 function detailOf(id: string, key: SigningKey, username: string): UserDetail {

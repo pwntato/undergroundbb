@@ -12,7 +12,6 @@ import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
 import { hkdf } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { decrypt, encryptWithNonce, KEY_SIZE, NONCE_SIZE } from './aesgcm.js'
-import { InvalidPublicKeyError } from './x25519.js'
 
 export const XWING_SEED_SIZE = 32
 export const XWING_PUBLIC_KEY_SIZE = 1216
@@ -21,10 +20,23 @@ const ENCAPS_RANDOM_SIZE = 64
 
 /**
  * Labels the HKDF step from the X-Wing shared secret to the AES-256-GCM key.
- * Must match Go's hybridWrapInfo exactly, and is deliberately not the X25519
- * wrap's label.
+ * Must match Go's hybridWrapInfo exactly, and is deliberately not the
+ * removed X25519-only wrap's label.
  */
 const HYBRID_WRAP_INFO = 'underground-bb:xwing-wrap:v1'
+
+/**
+ * Thrown when a public key cannot be used: the wrong length, an ML-KEM half
+ * that fails FIPS 203's modulus check, or a low-order X25519 half. Matches
+ * Go's ErrInvalidPublicKey, kept distinct from DecryptionFailedError so a
+ * caller can tell a bad key apart from a wrap that failed authentication.
+ */
+export class InvalidPublicKeyError extends Error {
+  constructor() {
+    super('crypto: invalid public key')
+    this.name = 'InvalidPublicKeyError'
+  }
+}
 
 /**
  * Thrown when a hybrid wrap's KEM ciphertext is the wrong length. Matches
@@ -87,9 +99,10 @@ export function isValidXWingPublicKey(publicKey: Uint8Array): boolean {
  * Wraps plaintext to an X-Wing public key: encapsulate, HKDF-SHA256 the
  * shared secret into an AES-256-GCM key, encrypt under a fresh nonce.
  *
- * Like x25519.ts's wrap this gives confidentiality only: anyone can wrap to
- * a public key, so callers MUST authenticate a wrap independently before
- * trusting it.
+ * The only way a secret is wrapped to a user's key: the X25519-only wrap
+ * was removed in #403. This gives confidentiality only: anyone can wrap to a
+ * public key, so callers MUST authenticate a wrap independently before
+ * trusting it (see Go's HybridWrap).
  */
 export async function hybridWrap(
   recipientPub: Uint8Array,

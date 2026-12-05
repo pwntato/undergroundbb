@@ -58,7 +58,7 @@ export interface ListPostsDeps {
     readonly userId: string
     readonly groupId: string
     readonly generation: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly chain?: readonly {
       readonly generation: number
       readonly wrapped: { nonce: string; ciphertext: string }

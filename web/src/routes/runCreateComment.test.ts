@@ -15,7 +15,7 @@ import {
   type SubmitDeps,
 } from './runCreateComment'
 
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const CONTEXT: SealContext = { generation: 0, commentGeneration: 0, wrappedGroupKey: WRAPPED }
 const POST = 'g#2026-10-29#00112233445566ff'
 

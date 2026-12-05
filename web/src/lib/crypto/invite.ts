@@ -47,7 +47,7 @@ export function inviteCreationPayload(
  * Builds the canonical byte string the invitee signs at step 2 of the
  * invite handshake -- see docs/DESIGN.md, "Invites -- the signed handshake":
  * "Verifies the inviter's signature, then signs {invite_id, ed25519_pub,
- * x25519_pub} with their own key." Binding the invite id ties this
+ * wrapping_pub} with their own key." Binding the invite id ties this
  * acceptance to one specific invite; binding both of the invitee's own
  * current public keys is what step 3 verifies before ever wrapping the
  * group key to them.
@@ -61,13 +61,13 @@ export function inviteCreationPayload(
 export function inviteAcceptancePayload(
   inviteId: string,
   invitedEd25519PublicKey: Uint8Array,
-  invitedX25519PublicKey: Uint8Array,
+  invitedWrappingPublicKey: Uint8Array,
 ): Uint8Array {
   const encoder = new TextEncoder()
   return lengthPrefixedConcat([
     encoder.encode(inviteId),
     invitedEd25519PublicKey,
-    invitedX25519PublicKey,
+    invitedWrappingPublicKey,
   ])
 }
 

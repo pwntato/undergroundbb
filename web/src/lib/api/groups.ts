@@ -21,15 +21,15 @@ export interface WireWrappedBlob {
 }
 
 /**
- * The wire shape of an X25519-ECIES wrap -- distinct from WireWrappedBlob
- * (a plain Argon2id-derived AES-GCM wrap, which every auth.ts endpoint
- * uses instead): an ECIES wrap additionally carries the ephemeral public
- * key generated for it, without which it can never be unwrapped again. See
+ * The wire shape of a hybrid X-Wing wrap (#403) -- distinct from
+ * WireWrappedBlob (a plain Argon2id-derived AES-GCM wrap, which every auth.ts
+ * endpoint uses instead): a hybrid wrap additionally carries the KEM
+ * ciphertext made for it, without which it can never be unwrapped again. See
  * internal/models/models.go's WrappedKey and web/src/lib/crypto/group.ts's
  * own doc comments for the full reasoning.
  */
 export interface WireWrappedKey {
-  readonly ephemeralPub: string
+  readonly kemCiphertext: string
   readonly nonce: string
   readonly ciphertext: string
 }

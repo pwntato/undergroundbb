@@ -111,7 +111,7 @@ describe('PendingJoinRequestsPanel', () => {
     userId: 'aaaaaaaa-1111-4222-8333-444444444444',
     requestId: 'r1',
     ed25519PublicKey: 'e',
-    x25519PublicKey: 'x',
+    wrappingPublicKey: 'x',
     signature: 's',
     day: '2026-11-08',
   }

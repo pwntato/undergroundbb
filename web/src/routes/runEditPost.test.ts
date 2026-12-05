@@ -5,7 +5,7 @@ import type { SealedPostEdit } from '@/lib/crypto/worker-protocol'
 import { classifyEditError, MAX_EDIT_RETRIES } from './runEdit'
 import { submitPostEdit, type EditPostDeps } from './runEditPost'
 
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const SORT_KEY = 'POST#2026-10-29#00112233445566ff'
 const POST = `g#${SORT_KEY.slice(5)}`
 const AT = '2026-10-29T10:00:00.000Z'

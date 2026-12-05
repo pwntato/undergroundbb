@@ -33,7 +33,7 @@ export interface LoadSettingsDeps {
       readonly groupId: string
       readonly generation: number
       readonly nameGeneration: number
-      readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+      readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
       readonly nameCiphertext: Blob
       readonly descriptionCiphertext: Blob
       readonly chain?: readonly {
@@ -199,7 +199,7 @@ export interface SaveSettingsDeps {
     readonly groupId: string
     readonly generation: number
     readonly nameGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly name: string
     readonly description: string
   }) => Promise<{ nameCiphertext: Blob; descriptionCiphertext: Blob }>

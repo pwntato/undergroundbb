@@ -24,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const WRAP = { ephemeralPub: 'a', nonce: 'b', ciphertext: 'c' }
+const WRAP = { kemCiphertext: 'a', nonce: 'b', ciphertext: 'c' }
 const PUT = { generation: 2, newWrappingPublicKey: 'k', wrappedGroupKey: WRAP }
 
 describe('handoff rows', () => {

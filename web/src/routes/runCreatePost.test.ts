@@ -14,7 +14,7 @@ import {
 } from './runCreatePost'
 
 const LIMITS = { maxTitleBytes: 10, maxBodyBytes: 20 }
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const SEALED: SealedPost = {
   sortKey: 'POST#2026-10-28#00112233445566ff',
   generation: 0,

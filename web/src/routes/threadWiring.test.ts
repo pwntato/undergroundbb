@@ -40,7 +40,7 @@ import {
   type ThreadIO,
 } from './threadWiring'
 
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const POST = 'g#2026-10-29#00112233445566ff'
 
 const view = (path: string): CommentView => ({

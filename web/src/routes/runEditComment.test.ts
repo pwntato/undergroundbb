@@ -10,7 +10,7 @@ import {
   type EditDeps,
 } from './runEditComment'
 
-const WRAPPED = { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' }
+const WRAPPED = { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' }
 const POST = 'g#2026-10-29#00112233445566ff'
 const AT = '2026-10-29T10:00:00.000Z'
 

@@ -330,7 +330,7 @@ async function tryRewrap(ctx: Context): Promise<Attempt> {
       groupId,
       ownWrappedGroupKey: ctx.ownWrapped,
       ownGeneration: detail.generation,
-      recipients: [{ userId: subjectUserId, x25519PublicKey: served.wrappingPublicKey }],
+      recipients: [{ userId: subjectUserId, wrappingPublicKey: served.wrappingPublicKey }],
     })
   } catch (err) {
     return signFailure(err)

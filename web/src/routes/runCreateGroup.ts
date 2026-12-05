@@ -85,7 +85,7 @@ export type CreateGroupResult =
        * why live-verification alone didn't catch it). Home.tsx merges this
        * in via router state when the fetched list doesn't include it yet.
        */
-      readonly groupKeyWrapped: { ephemeralPub: string; nonce: string; ciphertext: string }
+      readonly groupKeyWrapped: { kemCiphertext: string; nonce: string; ciphertext: string }
     }
   | { readonly ok: false; readonly kind: CreateGroupErrorKind; readonly error: unknown }
 

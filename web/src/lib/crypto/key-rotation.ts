@@ -73,7 +73,7 @@ export function rosterDigest(entries: readonly Uint8Array[]): Uint8Array {
 
 /**
  * The AAD for a rotation handoff row's wrap of a group key to the user's NEW
- * X25519 key: user uuid, group id, generation (zero-padded to six digits) and
+ * X-Wing key: user uuid, group id, generation (zero-padded to six digits) and
  * the public key it is wrapped to (hex). Row-specific on purpose, so a swapped
  * HANDOFF# row fails to open. Never change this once a real handoff row exists.
  */

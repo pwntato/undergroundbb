@@ -254,7 +254,7 @@ export async function runReadmit(
       groupId,
       subjectUserId,
       subjectEd25519PublicKey: served.signingPublicKey,
-      subjectX25519PublicKey: served.wrappingPublicKey,
+      subjectWrappingPublicKey: served.wrappingPublicKey,
       inviteId,
       inviterGrantRef,
       day,

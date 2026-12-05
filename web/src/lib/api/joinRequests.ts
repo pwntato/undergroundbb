@@ -85,7 +85,7 @@ export interface JoinRequestEntry {
   readonly userId: string
   readonly requestId: string
   readonly ed25519PublicKey: string
-  readonly x25519PublicKey: string
+  readonly wrappingPublicKey: string
   readonly signature: string
   /** UTC day the request was made, YYYY-MM-DD. */
   readonly day: string

@@ -59,7 +59,7 @@ export interface ListGroupsDeps {
       readonly groupId: string
       readonly generation: number
       readonly nameGeneration: number
-      readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+      readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
       readonly nameCiphertext: { nonce: string; ciphertext: string }
       readonly descriptionCiphertext: { nonce: string; ciphertext: string }
       readonly chain?: readonly {
@@ -179,7 +179,7 @@ export async function runListGroups(deps: ListGroupsDeps): Promise<DisplayGroup[
     groupId: string
     generation: number
     nameGeneration: number
-    wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     nameCiphertext: { nonce: string; ciphertext: string }
     descriptionCiphertext: { nonce: string; ciphertext: string }
     chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]

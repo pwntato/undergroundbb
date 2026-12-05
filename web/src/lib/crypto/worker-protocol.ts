@@ -161,7 +161,7 @@ export interface CompleteChangePasswordResponse {
 
 /**
  * Signs a new group's trust anchor and self-signed root role grant, and
- * wraps the group's freshly generated key to the caller's own X25519 public
+ * wraps the group's freshly generated key to the caller's own X-Wing public
  * key -- issue #34. Unlike every request above, this one carries NO key
  * material of its own: it relies entirely on the worker's own liveKeys
  * cache (worker.ts), populated as a side effect of a prior completeLogin
@@ -197,15 +197,15 @@ export interface SignGroupCreationResult {
   readonly rootGrantSortKey: string
   readonly rootGrantSignature: string
   /**
-   * The X25519-ECIES wrap of the group's Generation 0 key, to the caller's
-   * own wrapping public key. Carries ephemeralPub alongside nonce/ciphertext
+   * The hybrid X-Wing wrap of the group's Generation 0 key, to the caller's
+   * own wrapping public key. Carries kemCiphertext alongside nonce/ciphertext
    * -- unlike a WrappedBlob-shaped field elsewhere in this app (a plain
-   * Argon2id-derived AES-GCM wrap), an ECIES wrap cannot be unwrapped again
-   * without the ephemeral public key generated for this specific wrap. See
+   * Argon2id-derived AES-GCM wrap), a hybrid wrap cannot be unwrapped again
+   * without the KEM ciphertext made for this specific wrap. See
    * models.WrappedKey (Go) / group.ts's own doc comments for the full
    * reasoning.
    */
-  readonly groupKeyWrapped: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly groupKeyWrapped: { kemCiphertext: string; nonce: string; ciphertext: string }
 }
 
 export interface SignGroupCreationResponse {
@@ -466,7 +466,7 @@ export interface SignInviteCreationResponse {
 /**
  * Signs step 2 of the invite handshake (issue #39) -- the invitee's own
  * Ed25519 signature over the invite's acceptance payload, binding their own
- * current Ed25519/X25519 public keys (read from liveKeys, not passed in --
+ * current signing/wrapping public keys (read from liveKeys, not passed in --
  * same reasoning as every other liveKeys-backed request).
  */
 export interface SignInviteAcceptanceRequest {
@@ -498,10 +498,10 @@ export interface SignInviteAcceptanceResponse {
 /**
  * Completes step 3 of the invite handshake (issue #40) -- unwraps the
  * inviter's OWN copy of the group key and re-wraps it to the invitee's
- * signed X25519 public key. ownWrappedGroupKey/ownGeneration are the
+ * signed X-Wing public key. ownWrappedGroupKey/ownGeneration are the
  * caller's own MEMBER# entry (from GET /api/groups, exactly like
  * DecryptGroupNamesRequest's per-group shape); inviteId/invitedUserId/
- * invitedEd25519PublicKey/invitedX25519PublicKey/inviteMAC come from
+ * invitedEd25519PublicKey/invitedWrappingPublicKey/inviteMAC come from
  * GET /api/invites/pending-completions, already re-verified against
  * AcceptanceSignature by the caller (see worker.ts's own completeInvite
  * handler) before this request is sent.
@@ -521,11 +521,11 @@ export interface CompleteInviteRequest {
   readonly userId: string
   readonly inviteId: string
   readonly groupId: string
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly ownGeneration: number
   readonly invitedUserId: string
   readonly invitedEd25519PublicKey: string
-  readonly invitedX25519PublicKey: string
+  readonly invitedWrappingPublicKey: string
   readonly inviteMAC: string
   /** The inviter's own current grant address, signed into the admission (#178). */
   readonly inviterGrantRef: string
@@ -534,7 +534,7 @@ export interface CompleteInviteRequest {
 }
 
 export interface CompleteInviteResult {
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly generation: number
   /** The inviter's signed admission of the invitee (#178). */
   readonly admission: { inviterGrantRef: string; day: string; signature: string }
@@ -557,7 +557,7 @@ export interface SignReadmissionRequest {
   readonly groupId: string
   readonly subjectUserId: string
   readonly subjectEd25519PublicKey: string
-  readonly subjectX25519PublicKey: string
+  readonly subjectWrappingPublicKey: string
   /** A fresh UUID for the invite slot. */
   readonly inviteId: string
   /** The caller's own current grant address. */
@@ -611,7 +611,7 @@ export interface StartGroupRotationRequest {
   readonly id: string
   readonly userId: string
   readonly groupId: string
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly ownGeneration: number
   /** The member whose removal starts the rotation; named in the signed start (#178). */
   readonly subjectUserId: string
@@ -620,7 +620,7 @@ export interface StartGroupRotationRequest {
 export interface StartGroupRotationResult {
   readonly generation: number
   readonly link: { nonce: string; ciphertext: string }
-  readonly removerWrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly removerWrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   /** Base64 signature over rotationStartPayload (#178). */
   readonly startSignature: string
 }
@@ -642,7 +642,7 @@ export interface StartSelfRekeyRequest {
   readonly userId: string
   readonly groupId: string
   readonly handoffGeneration: number
-  readonly handoffWrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly handoffWrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
 }
 
 export interface StartSelfRekeyResponse {
@@ -661,13 +661,13 @@ export interface SelfWrapFromHandoffRequest {
   readonly userId: string
   readonly groupId: string
   readonly handoffGeneration: number
-  readonly handoffWrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly handoffWrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
 }
 
 export interface SelfWrapFromHandoffResponse {
   readonly kind: 'selfWrapFromHandoffDone'
   readonly id: string
-  readonly wrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
 }
 
 /**
@@ -680,15 +680,15 @@ export interface StartApprovalRekeyRequest {
   readonly id: string
   readonly userId: string
   readonly groupId: string
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly ownGeneration: number
   readonly memberUserId: string
-  /** Base64 X25519 public key the caller approved for the member. */
+  /** Base64 X-Wing public key the caller approved for the member. */
   readonly memberWrappingPublicKey: string
 }
 
 export interface StartApprovalRekeyResult extends StartGroupRotationResult {
-  readonly memberWrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly memberWrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
 }
 
 export interface StartApprovalRekeyResponse {
@@ -732,15 +732,15 @@ export interface RewrapGroupKeyRequest {
   readonly id: string
   readonly userId: string
   readonly groupId: string
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly ownGeneration: number
-  readonly recipients: readonly { userId: string; x25519PublicKey: string }[]
+  readonly recipients: readonly { userId: string; wrappingPublicKey: string }[]
 }
 
 export interface RewrapGroupKeyResult {
   readonly wraps: readonly {
     userId: string
-    wrappedKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    wrappedKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   }[]
 }
 
@@ -777,7 +777,7 @@ export interface DecryptGroupNamesRequest {
     readonly generation: number
     /** The generation the name/description ciphertext was encrypted under (the AAD). */
     readonly nameGeneration: number
-    readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+    readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
     readonly nameCiphertext: { nonce: string; ciphertext: string }
     readonly descriptionCiphertext: { nonce: string; ciphertext: string }
     /**
@@ -836,7 +836,7 @@ export interface EncryptGroupTextRequest {
   readonly groupId: string
   readonly generation: number
   readonly nameGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly name: string
   readonly description: string
 }
@@ -854,7 +854,7 @@ export interface SealPostRequest {
   readonly groupId: string
   readonly generation: number
   readonly postGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly title: string
   readonly body: string
@@ -874,7 +874,7 @@ export interface SealPostEditRequest {
   readonly sortKey: string
   readonly generation: number
   readonly postGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly title: string
   readonly body: string
@@ -906,7 +906,7 @@ export interface SealCommentRequest {
   readonly path: string
   readonly generation: number
   readonly commentGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly text: string
 }
@@ -934,7 +934,7 @@ export interface SealCommentEditRequest {
   readonly path: string
   readonly generation: number
   readonly commentGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly text: string
   readonly at: string
@@ -966,7 +966,7 @@ export interface SealReactionRequest {
   readonly target: string
   readonly generation: number
   readonly reactionGeneration: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   /** An index into REACTIONS (reaction.ts). */
   readonly index: number
@@ -1004,7 +1004,7 @@ export interface OpenPostsRequest {
   readonly userId: string
   readonly groupId: string
   readonly generation: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly posts: readonly {
     readonly sortKey: string
@@ -1037,7 +1037,7 @@ export interface OpenCommentsRequest {
   readonly groupId: string
   readonly postId: string
   readonly generation: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly comments: readonly {
     readonly path: string
@@ -1076,7 +1076,7 @@ export interface OpenReactionsRequest {
   readonly groupId: string
   readonly postId: string
   readonly generation: number
-  readonly wrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly wrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly chain?: readonly { generation: number; wrapped: { nonce: string; ciphertext: string } }[]
   readonly reactions: readonly {
     readonly target: string
@@ -1142,7 +1142,7 @@ export interface WrapHandoffRequest {
   readonly id: string
   readonly userId: string
   readonly groupId: string
-  readonly ownWrappedGroupKey: { ephemeralPub: string; nonce: string; ciphertext: string }
+  readonly ownWrappedGroupKey: { kemCiphertext: string; nonce: string; ciphertext: string }
   readonly generation: number
 }
 
@@ -1172,7 +1172,7 @@ export interface SignKeyRotationResponse {
 }
 
 /**
- * Seals the preferences text (#366) under the key derived from the live X25519 private key, and the
+ * Seals the preferences text (#366) under the key derived from the live X-Wing seed, and the
  * reverse. The text is the caller's JSON; the worker neither reads nor trusts it. Same userId/liveKeys
  * guards as the other ops. An open that does not authenticate answers null, not an error.
  */

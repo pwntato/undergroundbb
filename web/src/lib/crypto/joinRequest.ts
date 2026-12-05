@@ -5,7 +5,7 @@ import { lengthPrefixedConcat } from './payload.js'
 
 /**
  * The bytes a requester signs under SigningContext.JoinRequest: a fresh request id, the group, the
- * requester's own uuid, and their current Ed25519 and X25519 public keys. The uuid is signed because
+ * requester's own uuid, and their current signing and wrapping public keys. The uuid is signed because
  * for a join request it is the only identity claim (an invite gets that binding from the link it was
  * sent to): without it, a request signed by one user would be a valid signature for the row the
  * server files under another. An admin or ambassador's client verifies the signature, checks the
@@ -19,7 +19,7 @@ export function joinRequestPayload(
   groupId: string,
   requesterUserId: string,
   requesterEd25519PublicKey: Uint8Array,
-  requesterX25519PublicKey: Uint8Array,
+  requesterWrappingPublicKey: Uint8Array,
 ): Uint8Array {
   const encoder = new TextEncoder()
   return lengthPrefixedConcat([
@@ -27,6 +27,6 @@ export function joinRequestPayload(
     encoder.encode(groupId),
     encoder.encode(requesterUserId),
     requesterEd25519PublicKey,
-    requesterX25519PublicKey,
+    requesterWrappingPublicKey,
   ])
 }

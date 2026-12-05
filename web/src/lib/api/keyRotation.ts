@@ -42,7 +42,7 @@ async function fail(res: Response): Promise<never> {
 }
 
 export interface WireWrappedKey {
-  readonly ephemeralPub: string
+  readonly kemCiphertext: string
   readonly nonce: string
   readonly ciphertext: string
 }

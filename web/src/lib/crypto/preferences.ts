@@ -95,11 +95,11 @@ export async function openPreferencesUnder(
 }
 
 export function sealPreferences(keys: LiveKeys, text: string): Promise<WirePreferencesBlob> {
-  return sealPreferencesUnder(keys.xwingKey.seed, keys.userId, text)
+  return sealPreferencesUnder(keys.wrappingKey.seed, keys.userId, text)
 }
 
 export function openPreferences(keys: LiveKeys, blob: WirePreferencesBlob): Promise<string | null> {
-  return openPreferencesUnder(keys.xwingKey.seed, keys.userId, blob)
+  return openPreferencesUnder(keys.wrappingKey.seed, keys.userId, blob)
 }
 
 /**

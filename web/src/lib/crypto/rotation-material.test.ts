@@ -14,8 +14,7 @@ import {
   wrapHandoff,
 } from './rotation-material.js'
 import { openPreferences, sealPreferences } from './preferences.js'
-import { wrapToIdentity } from './halves.js'
-import { unwrap } from './x25519.js'
+import { hybridUnwrap, hybridWrap } from './xwing.js'
 import { testLiveKeys } from './identity.testkit.js'
 import { compositeVerify } from './composite.js'
 
@@ -27,13 +26,13 @@ function liveKeys(): LiveKeys {
 }
 
 async function ownEntry(keys: LiveKeys, groupKey: Uint8Array, generation: number) {
-  const w = await wrapToIdentity(
+  const w = await hybridWrap(
     keys.wrappingKey.publicKey,
     groupKey,
     memberWrapAAD(GROUP, USER, generation),
   )
   return {
-    ephemeralPub: bytesToBase64(w.ephemeralPub),
+    kemCiphertext: bytesToBase64(w.kemCiphertext),
     nonce: bytesToBase64(w.nonce),
     ciphertext: bytesToBase64(w.ciphertext),
   }
@@ -63,24 +62,24 @@ describe('wrapHandoff', () => {
     expect(out.generation).toBe(3)
     expect(base64ToBytes(out.newWrappingPublicKey)).toEqual(pending.wrappingKey.publicKey)
     const w = {
-      ephemeralPub: base64ToBytes(out.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(out.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(out.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(out.wrappedGroupKey.ciphertext),
     }
     const aad = handoffWrapAAD(USER, GROUP, 3, pending.wrappingKey.publicKey)
-    expect(await unwrap(pending.wrappingKey.privateKey, w, aad)).toEqual(groupKey)
+    expect(await hybridUnwrap(pending.wrappingKey, w, aad)).toEqual(groupKey)
     // The old key cannot open it, and a row for another group or generation fails.
-    await expect(unwrap(keys.wrappingKey.privateKey, w, aad)).rejects.toThrow()
+    await expect(hybridUnwrap(keys.wrappingKey, w, aad)).rejects.toThrow()
     await expect(
-      unwrap(
-        pending.wrappingKey.privateKey,
+      hybridUnwrap(
+        pending.wrappingKey,
         w,
         handoffWrapAAD(USER, GROUP, 4, pending.wrappingKey.publicKey),
       ),
     ).rejects.toThrow()
     await expect(
-      unwrap(
-        pending.wrappingKey.privateKey,
+      hybridUnwrap(
+        pending.wrappingKey,
         w,
         handoffWrapAAD(
           USER,
@@ -104,7 +103,7 @@ describe('wrapHandoff', () => {
     // After the rotation commits, the account holds the pending keys.
     const newKeys: LiveKeys = commitKeyRotation(pending)
     const started = await startSelfRekey(newKeys, GROUP, out.generation, {
-      ephemeralPub: base64ToBytes(out.wrappedGroupKey.ephemeralPub),
+      kemCiphertext: base64ToBytes(out.wrappedGroupKey.kemCiphertext),
       nonce: base64ToBytes(out.wrappedGroupKey.nonce),
       ciphertext: base64ToBytes(out.wrappedGroupKey.ciphertext),
     })
@@ -112,7 +111,7 @@ describe('wrapHandoff', () => {
     // The old keys cannot start it: the row is not wrapped to them.
     await expect(
       startSelfRekey(oldKeys, GROUP, out.generation, {
-        ephemeralPub: base64ToBytes(out.wrappedGroupKey.ephemeralPub),
+        kemCiphertext: base64ToBytes(out.wrappedGroupKey.kemCiphertext),
         nonce: base64ToBytes(out.wrappedGroupKey.nonce),
         ciphertext: base64ToBytes(out.wrappedGroupKey.ciphertext),
       }),

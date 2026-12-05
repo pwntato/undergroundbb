@@ -15,17 +15,17 @@ const ROW: HandoffEntry = {
   groupId: GROUP,
   generation: 2,
   newWrappingPublicKey: 'new-key',
-  wrappedGroupKey: { ephemeralPub: 'e', nonce: 'n', ciphertext: 'c' },
+  wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 }
 
 const MINTED = {
   generation: 3,
   link: { nonce: 'ln', ciphertext: 'lc' },
-  removerWrappedKey: { ephemeralPub: 'we', nonce: 'wn', ciphertext: 'wc' },
+  removerWrappedKey: { kemCiphertext: 'we', nonce: 'wn', ciphertext: 'wc' },
   startSignature: 'sig',
 }
 
-const WRAPPED = { ephemeralPub: 'we2', nonce: 'wn2', ciphertext: 'wc2' }
+const WRAPPED = { kemCiphertext: 'we2', nonce: 'wn2', ciphertext: 'wc2' }
 
 function detail(over: Partial<GroupDetail> = {}): GroupDetail {
   return {

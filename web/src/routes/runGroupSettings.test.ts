@@ -14,7 +14,7 @@ import {
   type SettingsView,
 } from './runGroupSettings'
 
-const WRAPPED_KEY = { ephemeralPub: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
+const WRAPPED_KEY = { kemCiphertext: 'ZXBoZW1lcmFs', nonce: 'bm9uY2U=', ciphertext: 'Y2lwaGVy' }
 const NAME_CT = { nonce: 'bm9uY2Ux', ciphertext: 'bmFtZS1jdA==' }
 const DESC_CT = { nonce: 'bm9uY2Uy', ciphertext: 'ZGVzYy1jdA==' }
 const NEW_NAME_CT = { nonce: 'bmV3bmFtZQ==', ciphertext: 'bmV3LW5hbWU=' }

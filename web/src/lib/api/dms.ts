@@ -20,7 +20,7 @@ export interface CreateDMBody {
   readonly recipientUserId: string
   /** A fresh UUID, signed into the admission (the invite-id slot). */
   readonly requestId: string
-  /** The Generation 0 group key wrapped to the recipient's X25519 key. */
+  /** The Generation 0 group key wrapped to the recipient's X-Wing key. */
   readonly wrappedGroupKey: WireWrappedKey
   /** Over the recipient's keys as the server serves them; the root grant is its grant ref. */
   readonly admission: { readonly day: string; readonly signature: string }
@@ -74,7 +74,7 @@ export interface IncomingDM {
   readonly requestId: string
   /** The caller's own keys as the sender signed them. */
   readonly recipientEd25519PublicKey: string
-  readonly recipientX25519PublicKey: string
+  readonly recipientWrappingPublicKey: string
   readonly wrappedGroupKey: WireWrappedKey
   readonly admissionDay: string
   readonly admissionGrantRef: string

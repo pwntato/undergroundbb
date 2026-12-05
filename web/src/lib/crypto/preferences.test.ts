@@ -63,7 +63,7 @@ describe('preferences sealing (#366)', () => {
 
 describe('resealPreferences (key rotation)', () => {
   const keys = (n: number): LiveKeys =>
-    ({ userId: USER, xwingKey: { seed: key(n) } }) as unknown as LiveKeys
+    ({ userId: USER, wrappingKey: { seed: key(n) } }) as unknown as LiveKeys
 
   it('moves the same text from the old key to the new one', async () => {
     const old = await sealPreferencesUnder(key(1), USER, '{"v":1,"theme":"zine"}')
