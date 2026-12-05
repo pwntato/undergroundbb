@@ -97,11 +97,42 @@ function sign(
 }
 
 /**
- * True only when both halves verify. Returns false for any failure (wrong
- * context, message or key, malformed input, either half alone); callers
- * must not try to tell these apart. Ed25519 is checked in noble's strict
- * RFC 8032 mode rather than its default ZIP-215 mode, the closer match to
- * Go's crypto/ed25519; honest signatures verify the same either way.
+ * True when publicKey is a well-formed composite key, by the same rule as
+ * Go's ParseCompositePublicKey: the right length, and an Ed25519 half that
+ * is the canonical encoding of a point that is not of small order. A
+ * small-order key lets a junk Ed25519 half "verify" for any message, and Go
+ * and noble disagree about some of those, so the server and the browser
+ * would disagree about whether a record is genuine (review of #410). The
+ * ML-DSA-65 half is a length check only: every 1952-byte string decodes.
+ */
+export function isValidCompositePublicKey(publicKey: Uint8Array): boolean {
+  if (publicKey.length !== COMPOSITE_PUBLIC_KEY_SIZE) {
+    return false
+  }
+  const edPub = publicKey.subarray(0, 32)
+  try {
+    const point = ed25519.Point.fromBytes(edPub, false)
+    return equalBytes(point.toBytes(), edPub) && !point.isSmallOrder()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * True only when the key passes isValidCompositePublicKey and both halves
+ * verify. Returns false for any failure (wrong context, message or key,
+ * malformed input, either half alone); callers must not try to tell these
+ * apart.
+ *
+ * Go and noble do not agree on every Ed25519 signature, even with the key
+ * rule above. noble always checks the cofactored equation, so it accepts a
+ * signature whose R carries a small-order component that Go's
+ * crypto/ed25519 refuses. Strict (RFC 8032) mode makes noble refuse
+ * non-canonical R and key encodings, as Go does. Honest signatures verify
+ * the same on both sides, and the server is the stricter one. Where the
+ * server verifies a record before storing it (posts and comments do), a
+ * record that reaches a browser has already passed Go's check; #407 keeps
+ * that true for every signed record.
  */
 export function compositeVerify(
   publicKey: Uint8Array,
@@ -109,10 +140,7 @@ export function compositeVerify(
   message: Uint8Array,
   signature: Uint8Array,
 ): boolean {
-  if (
-    publicKey.length !== COMPOSITE_PUBLIC_KEY_SIZE ||
-    signature.length !== COMPOSITE_SIGNATURE_SIZE
-  ) {
+  if (!isValidCompositePublicKey(publicKey) || signature.length !== COMPOSITE_SIGNATURE_SIZE) {
     return false
   }
   const m = compositeMessage(ctx, message)
@@ -146,4 +174,15 @@ export function compositeMessage(ctx: SigningContext, message: Uint8Array): Uint
   out.set(ctxBytes, domain.length + 1)
   out.set(message, domain.length + 1 + ctxBytes.length + 1)
   return out
+}
+
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < a.length; i++) {
+    diff |= (a[i] ?? 0) ^ (b[i] ?? 0)
+  }
+  return diff === 0
 }

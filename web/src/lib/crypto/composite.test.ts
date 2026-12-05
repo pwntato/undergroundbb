@@ -12,8 +12,10 @@ import {
   compositeSigningKeyFromSeed,
   compositeVerify,
   generateCompositeSigningKey,
+  isValidCompositePublicKey,
 } from './composite.js'
 import { SigningContext, verify as legacyVerify } from './ed25519.js'
+import { hexToBytes } from './hex.js'
 
 const enc = (s: string) => new TextEncoder().encode(s)
 const flip = (b: Uint8Array, i: number) => {
@@ -122,4 +124,48 @@ describe('composite signatures', () => {
       expect(() => compositeSigningKeyFromSeed(new Uint8Array(n))).toThrow()
     }
   })
+})
+
+describe('composite public key rule', () => {
+  const victim = generateCompositeSigningKey()
+  const withEd = (edHex: string) => {
+    const pub = Uint8Array.from(victim.publicKey)
+    pub.set(hexToBytes(edHex), 0)
+    return pub
+  }
+  // Same keys as Go's smallOrderEd25519Keys, plus y = p + 3, a non-canonical
+  // encoding of a large-order point.
+  const refused: [string, string][] = [
+    ['identity (order 1)', '0100000000000000000000000000000000000000000000000000000000000000'],
+    ['order 2', 'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f'],
+    ['order 4', '0000000000000000000000000000000000000000000000000000000000000000'],
+    ['order 8', '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05'],
+    [
+      'identity, non-canonical y = p + 1',
+      'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+    ],
+    [
+      'non-canonical, large order (y = p + 3)',
+      'f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+    ],
+  ]
+
+  it('accepts a real key', () => {
+    expect(isValidCompositePublicKey(victim.publicKey)).toBe(true)
+  })
+
+  for (const [name, edHex] of refused) {
+    it(`refuses ${name}, and nothing verifies under it`, () => {
+      const pub = withEd(edHex)
+      expect(isValidCompositePublicKey(pub)).toBe(false)
+      // The review's forgery: R = the key's own point, S = 0, the victim's
+      // real ML-DSA half.
+      const msg = enc('anything at all')
+      const real = compositeSign(victim, SigningContext.Post, msg)
+      const forged = Uint8Array.from(real)
+      forged.set(hexToBytes(edHex), 0)
+      forged.fill(0, 32, 64)
+      expect(compositeVerify(pub, SigningContext.Post, msg, forged)).toBe(false)
+    })
+  }
 })
