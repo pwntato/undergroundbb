@@ -111,6 +111,9 @@ export function isValidCompositePublicKey(publicKey: Uint8Array): boolean {
   }
   const edPub = publicKey.subarray(0, 32)
   try {
+    // Strict decoding (zip215 false) already throws on y >= p and on x = 0
+    // with the sign bit set, so the re-encode comparison below never fires
+    // today; it stays as a backstop matching Go's check.
     const point = ed25519.Point.fromBytes(edPub, false)
     return equalBytes(point.toBytes(), edPub) && !point.isSmallOrder()
   } catch {
@@ -126,8 +129,8 @@ export function isValidCompositePublicKey(publicKey: Uint8Array): boolean {
  *
  * Go and noble do not agree on every Ed25519 signature, even with the key
  * rule above. noble always checks the cofactored equation, so it accepts a
- * signature whose R carries a small-order component that Go's
- * crypto/ed25519 refuses. Strict (RFC 8032) mode makes noble refuse
+ * signature whose R or public key carries a small-order component, which
+ * Go's crypto/ed25519 may refuse (only the key's owner can make one). Strict (RFC 8032) mode makes noble refuse
  * non-canonical R and key encodings, as Go does. Honest signatures verify
  * the same on both sides, and the server is the stricter one. Where the
  * server verifies a record before storing it (posts and comments do), a
