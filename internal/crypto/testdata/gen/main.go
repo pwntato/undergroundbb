@@ -507,6 +507,11 @@ type compositeSignatureVector struct {
 	SignatureHex        string `json:"signature_hex"`
 }
 
+type compositeRefusedKeyVector struct {
+	Name         string `json:"name"`
+	PublicKeyHex string `json:"public_key_hex"`
+}
+
 type vectorFile struct {
 	Version              int                          `json:"version"`
 	KDF                  []kdfVector                  `json:"kdf"`
@@ -517,6 +522,7 @@ type vectorFile struct {
 	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
+	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -762,6 +768,34 @@ func main() {
 			CompositeMessageHex: hex.EncodeToString(crypto.CompositeMessage(tc.ctx, tc.message)),
 			SignatureHex:        hex.EncodeToString(sig),
 		})
+	}
+
+	// --- Composite public keys both sides must refuse (review of #410) ---
+	// A real ML-DSA-65 half with an Ed25519 half that is small order or not
+	// canonically encoded. Go's ParseCompositePublicKey and the web's
+	// isValidCompositePublicKey must both refuse every one.
+	{
+		k, err := crypto.CompositeSigningKeyFromSeed(fixedSeed("composite-refused-seed"))
+		if err != nil {
+			panic(err)
+		}
+		for _, tc := range []struct{ name, edHex string }{
+			{"identity", "0100000000000000000000000000000000000000000000000000000000000000"},
+			{"order_2", "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+			{"order_4", "0000000000000000000000000000000000000000000000000000000000000000"},
+			{"order_8", "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"},
+			{"identity_noncanonical", "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+			{"large_order_noncanonical", "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+		} {
+			ed, err := hex.DecodeString(tc.edHex)
+			if err != nil {
+				panic(err)
+			}
+			out.CompositeRefusedKey = append(out.CompositeRefusedKey, compositeRefusedKeyVector{
+				Name:         tc.name,
+				PublicKeyHex: hex.EncodeToString(append(ed, k.PublicKey[32:]...)),
+			})
+		}
 	}
 
 	// --- Credential wrap AAD (#30) ---

@@ -27,6 +27,7 @@ type vectorFile struct {
 	Wrapping             []wrapVector                 `json:"wrapping"`
 	XWingWrap            []xwingWrapVector            `json:"xwing_wrap"`
 	CompositeSignature   []compositeSignatureVector   `json:"composite_signature"`
+	CompositeRefusedKey  []compositeRefusedKeyVector  `json:"composite_refused_public_key"`
 	GenkeyChain          []genkeyChainVector          `json:"genkey_chain"`
 	Fingerprint          []fingerprintVector          `json:"fingerprint"`
 	CredentialWrap       []credentialWrapVector       `json:"credential_wrap"`
@@ -138,6 +139,11 @@ type compositeSignatureVector struct {
 	MessageHex          string `json:"message_hex"`
 	CompositeMessageHex string `json:"composite_message_hex"`
 	SignatureHex        string `json:"signature_hex"`
+}
+
+type compositeRefusedKeyVector struct {
+	Name         string `json:"name"`
+	PublicKeyHex string `json:"public_key_hex"`
 }
 
 type genkeyChainVector struct {
@@ -748,6 +754,22 @@ func TestVectorCompositeSignature(t *testing.T) {
 			}
 			if CompositeVerify(k.PublicKey, ContextRoleGrant, msg, sig) {
 				t.Fatal("vector signature verifies under another context")
+			}
+		})
+	}
+}
+
+// TestVectorCompositeRefusedKey pins the composite key rule (review of
+// #410): every key here must be refused, by Go and by the web client.
+func TestVectorCompositeRefusedKey(t *testing.T) {
+	v := loadVectors(t)
+	if len(v.CompositeRefusedKey) < 6 {
+		t.Fatalf("expected at least 6 composite_refused_public_key vectors, got %d", len(v.CompositeRefusedKey))
+	}
+	for _, tc := range v.CompositeRefusedKey {
+		t.Run(tc.Name, func(t *testing.T) {
+			if err := ParseCompositePublicKey(mustHex(t, tc.PublicKeyHex)); err == nil {
+				t.Fatal("ParseCompositePublicKey accepted it")
 			}
 		})
 	}

@@ -42,6 +42,7 @@ import {
   compositeSigningKeyFromSeed,
   compositeSignDeterministic,
   compositeVerify,
+  isValidCompositePublicKey,
 } from './composite.js'
 import {
   computeInviteMAC,
@@ -141,6 +142,10 @@ interface VectorFile {
     message_hex: string
     composite_message_hex: string
     signature_hex: string
+  }[]
+  composite_refused_public_key: {
+    name: string
+    public_key_hex: string
   }[]
   genkey_chain: {
     name: string
@@ -599,6 +604,20 @@ describe('composite_signature vectors', () => {
       expect(compositeVerify(key.publicKey, ed25519.SigningContext.RoleGrant, message, sig)).toBe(
         false,
       )
+    })
+  }
+})
+
+// Composite keys both sides must refuse (review of #410): small-order or
+// non-canonical Ed25519 halves. Go's ParseCompositePublicKey refuses the
+// same list.
+describe('composite_refused_public_key vectors', () => {
+  it('has every case', () => {
+    expect(vectors.composite_refused_public_key.length).toBeGreaterThanOrEqual(6)
+  })
+  for (const tc of vectors.composite_refused_public_key) {
+    it(tc.name, () => {
+      expect(isValidCompositePublicKey(hexToBytes(tc.public_key_hex))).toBe(false)
     })
   }
 })

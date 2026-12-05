@@ -40,6 +40,10 @@ why.
   ML-DSA half is signed deterministically so the bytes are fixed (production
   signing is hedged). The web side signs the same message with noble's
   `ed25519` and `ml_dsa65` and must get the same bytes.
+- `composite_refused_public_key`: composite public keys that both
+  `ParseCompositePublicKey` (Go) and `isValidCompositePublicKey` (web) must
+  refuse: a real ML-DSA-65 half with an Ed25519 half that is a small-order
+  point or not canonically encoded (review of #410).
 - `fingerprint`: `(Ed25519 pub, X25519 pub) -> fingerprint string`.
 - `credential_wrap`: `(user id, copy) -> AAD`, plus the AES-256-GCM
   ciphertext that AAD produces under a fixed key/nonce/plaintext — pinning
