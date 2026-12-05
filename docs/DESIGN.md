@@ -59,7 +59,13 @@ signature 3373 bytes (64 + 3309). Both halves sign `underground-bb:composite-sig
 context || 0x00 || message`, never the bare message and never the plain Ed25519 form, so neither
 half can be cut off and passed off as a signature somewhere else. The `SigningContext` labels are
 unchanged and travel inside that message. The ML-DSA half is hedged (fresh randomness in each
-signature); Ed25519 is deterministic. `internal/crypto/composite.go` and
+signature); Ed25519 is deterministic. A composite public key's Ed25519 half must be the canonical
+encoding of a point that is not of small order (`ParseCompositePublicKey`, and
+`isValidCompositePublicKey` in the client): a small-order key lets a junk Ed25519 half verify for any
+message, and Go and noble disagree on some of those, so the server and the browser would disagree
+about a record. Go and noble still differ on one harmless kind of signature (an R with a small-order
+part, which noble's cofactored check accepts and Go refuses); the server is the stricter side and
+checks records before storing them. `internal/crypto/composite.go` and
 `web/src/lib/crypto/composite.ts` match byte for byte through the `composite_signature` vectors,
 whose deterministic ML-DSA signatures come out the same from Go's `crypto/mldsa` and noble's
 `ml_dsa65`. Nothing calls it yet: #406 gives identities the key and #407 moves every signed record
