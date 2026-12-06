@@ -332,7 +332,7 @@ func TestListGroupsEmpty(t *testing.T) {
 	c := testClient(t)
 	ctx := context.Background()
 
-	memberships, groups, err := c.ListGroups(ctx, "test-user-"+randomSuffix(t))
+	memberships, groups, next, err := c.ListGroups(ctx, "test-user-"+randomSuffix(t), "", 100)
 	if err != nil {
 		t.Fatalf("ListGroups: %v", err)
 	}
@@ -341,6 +341,9 @@ func TestListGroupsEmpty(t *testing.T) {
 	}
 	if len(groups) != 0 {
 		t.Errorf("len(groups) = %d, want 0", len(groups))
+	}
+	if next != "" {
+		t.Errorf("next = %q, want empty for a user with no groups", next)
 	}
 }
 
@@ -372,7 +375,7 @@ func TestListGroupsReturnsCreatorsOwnGroups(t *testing.T) {
 		t.Fatalf("CreateGroup (public): %v", err)
 	}
 
-	memberships, groups, err := c.ListGroups(ctx, creatorUserID)
+	memberships, groups, _, err := c.ListGroups(ctx, creatorUserID, "", 100)
 	if err != nil {
 		t.Fatalf("ListGroups: %v", err)
 	}
@@ -442,7 +445,7 @@ func TestListGroupsIgnoresOtherUsersGroups(t *testing.T) {
 		t.Fatalf("CreateGroup (other): %v", err)
 	}
 
-	memberships, groups, err := c.ListGroups(ctx, ownUserID)
+	memberships, groups, _, err := c.ListGroups(ctx, ownUserID, "", 100)
 	if err != nil {
 		t.Fatalf("ListGroups: %v", err)
 	}
@@ -498,7 +501,7 @@ func TestListGroupsExcludesNonMembershipRows(t *testing.T) {
 		t.Fatalf("PutItem (join request row): %v", err)
 	}
 
-	memberships, groups, err := c.ListGroups(ctx, requesterUserID)
+	memberships, groups, _, err := c.ListGroups(ctx, requesterUserID, "", 100)
 	if err != nil {
 		t.Fatalf("ListGroups: %v", err)
 	}
