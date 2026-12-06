@@ -275,6 +275,7 @@ type pinVector struct {
 	PinnedUUID        string   `json:"pinned_uuid"`
 	WrappingPublicHex string   `json:"wrapping_public_key_hex"`
 	SigningKeysHex    []string `json:"signing_keys_hex"`
+	KeySetDigestHex   string   `json:"key_set_digest_hex"`
 	KeyEpoch          uint64   `json:"key_epoch"`
 	SignedDay         string   `json:"signed_day"`
 	PayloadHex        string   `json:"payload_hex"`
@@ -888,7 +889,8 @@ func main() {
 		})
 	}
 
-	// --- Pin (#63): same key set listed in two orders, one payload ---
+	// --- Pin (#63, digest since #404): same key set listed in two orders, one
+	// digest and one payload ---
 	{
 		pub, priv := fixedCompositeKey("pin-key-1")
 		pinned1, _ := fixedCompositeKey("pin-target-key-1")
@@ -908,7 +910,8 @@ func main() {
 			{"two_keys_epoch_2", [][]byte{pinned1, pinned2}, 2},
 		}
 		for _, o := range orders {
-			payload := crypto.PinPayload(pinnerUUID, pinnedUUID, pub, wrapping[:], o.keys, o.epoch, "2026-10-21")
+			digest := crypto.KeySetDigest(o.keys)
+			payload := crypto.PinPayload(pinnerUUID, pinnedUUID, pub, wrapping[:], digest, o.epoch, "2026-10-21")
 			sig, err := crypto.CompositeSignDeterministic(priv, crypto.ContextPin, payload)
 			if err != nil {
 				panic(err)
@@ -925,6 +928,7 @@ func main() {
 				PinnedUUID:        pinnedUUID,
 				WrappingPublicHex: hex.EncodeToString(wrapping[:]),
 				SigningKeysHex:    hexKeys,
+				KeySetDigestHex:   hex.EncodeToString(digest),
 				KeyEpoch:          o.epoch,
 				SignedDay:         "2026-10-21",
 				PayloadHex:        hex.EncodeToString(payload),

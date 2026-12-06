@@ -70,11 +70,13 @@ why.
   encoding must be byte-identical across Go and TypeScript before any real
   group exists under it.
 - `pin`: `(pinner uuid, pinned uuid, pinner signing public key, wrapping
-  public key, signing key set, pinned KeyEpoch, UTC day) -> payload`, plus the
-  Ed25519 signature over it — pinning `PinPayload` (v2, #62; signed under
-  `underground-bb:pin:v2`). The key set is sorted before encoding, so two cases
-  list the same keys in different orders and must share a payload; a fourth
-  case differs from the first only in its epoch, proving the epoch is signed.
+  public key, signing key set, pinned KeyEpoch, UTC day) -> key set digest,
+  payload`, plus the composite signature over it — pinning `KeySetDigest` and
+  `PinPayload` (v3, #404; signed under `underground-bb:pin:v3`). The payload
+  signs the key set's digest, not the keys. The set is sorted before hashing,
+  so two cases list the same keys in different orders and must share a digest
+  and a payload; a fourth case differs from the first only in its epoch,
+  proving the epoch is signed.
 - `verification`: `(verifier uuid, verified uuid, verifier signing public
   key, fingerprint, UTC day) -> payload`, plus the Ed25519 signature over it —
   pinning `VerificationPayload` (v2, #62; signed under
