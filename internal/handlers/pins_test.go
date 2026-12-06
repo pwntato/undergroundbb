@@ -207,10 +207,25 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = pinB64(make([]byte, crypto.KeySetDigestSize+1)) }); rec.Code != http.StatusBadRequest {
 		t.Errorf("long digest: %d, want 400", rec.Code)
 	}
+	// Signed by the pinner over the wrong-length digest, so only the length
+	// check stands between it and the table.
+	for _, n := range []int{crypto.KeySetDigestSize - 1, crypto.KeySetDigestSize + 1} {
+		odd := make([]byte, n)
+		payload := crypto.PinPayload(alice.userID, bob.userID, alice.signPub, bob.wrapPub, odd, 0, utcToday())
+		oddSig, err := crypto.CompositeSign(alice.signKey, crypto.ContextPin, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest, r.Signature = pinB64(odd), pinB64(oddSig) }); rec.Code != http.StatusBadRequest {
+			t.Errorf("signed %d-byte digest: %d, want 400", n, rec.Code)
+		}
+	}
 	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = "!!!" }); rec.Code != http.StatusBadRequest {
 		t.Errorf("digest not base64: %d, want 400", rec.Code)
 	}
-	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = pinB64(crypto.KeySetDigest([][]byte{bob.signPub, newSigningPub()})) }); rec.Code != http.StatusBadRequest {
+	if rec := shape(func(r *pinRequest) {
+		r.SigningKeySetDigest = pinB64(crypto.KeySetDigest([][]byte{bob.signPub, newSigningPub()}))
+	}); rec.Code != http.StatusBadRequest {
 		t.Errorf("digest changed after signing: %d, want 400", rec.Code)
 	}
 	if rec := shape(func(r *pinRequest) { r.WrappingPublicKey = "!!!" }); rec.Code != http.StatusBadRequest {
