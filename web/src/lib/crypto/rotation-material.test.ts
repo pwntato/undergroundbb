@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { base64ToBytes, bytesToBase64 } from './base64.js'
 import { completeLogin, startSelfRekey, type LiveKeys } from './credential-material.js'
-import * as ed25519 from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { memberWrapAAD } from './group.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 import {
@@ -182,7 +182,7 @@ describe('signKeyRotation', () => {
       2,
       rosterDigest(roster.map(base64ToBytes)),
     )
-    const ctx = ed25519.SigningContext.KeyRotation
+    const ctx = SigningContext.KeyRotation
     expect(
       compositeVerify(keys.signingKey.publicKey, ctx, payload, base64ToBytes(out.oldSignature)),
     ).toBe(true)

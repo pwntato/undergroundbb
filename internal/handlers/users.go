@@ -117,15 +117,25 @@ func (h *Handler) getUser(w http.ResponseWriter, r *http.Request) {
 			NewSignature:         enc(row.NewSignature),
 		})
 	}
-	WriteJSON(w, http.StatusOK, userDetailProjection{userProjection: projectUser(id, user), KeyChanges: chain})
+	// The row keeps only the recent superseded keys (db.RowSupersededKeys);
+	// this read serves every one, rebuilt from the chain.
+	all, err := db.SupersededKeysFromChain(rows)
+	if err != nil {
+		WriteInternalError(w, r, err, "could not read user")
+		return
+	}
+	WriteJSON(w, http.StatusOK, userDetailProjection{userProjection: projectUser(id, user, all), KeyChanges: chain})
 }
 
 // projectUser is the one place a User item becomes its served projection, for
-// both the single and the batch read.
-func projectUser(id string, user *models.User) userProjection {
-	superseded := make([]supersededKeyEntry, 0, len(user.SupersededSigningKeys))
-	for _, k := range user.SupersededSigningKeys {
-		superseded = append(superseded, supersededKeyEntry{
+// both the single and the batch read. superseded is the list to serve: the
+// whole history on the single read, the row's recent ones on the batch read
+// (a list shorter than KeyEpoch is truncated, and the client completes it
+// from the single read).
+func projectUser(id string, user *models.User, superseded []models.SupersededKey) userProjection {
+	served := make([]supersededKeyEntry, 0, len(superseded))
+	for _, k := range superseded {
+		served = append(served, supersededKeyEntry{
 			PublicKey: base64.StdEncoding.EncodeToString(k.PublicKey),
 			From:      k.From,
 			Until:     k.Until,
@@ -136,7 +146,7 @@ func projectUser(id string, user *models.User) userProjection {
 		Username:              user.Username,
 		SigningPublicKey:      base64.StdEncoding.EncodeToString(user.SigningPublicKey),
 		WrappingPublicKey:     base64.StdEncoding.EncodeToString(user.WrappingPublicKey),
-		SupersededSigningKeys: superseded,
+		SupersededSigningKeys: served,
 		KeyEpoch:              user.KeyEpoch,
 		Deleted:               user.DeletedAt != "",
 		Bio:                   user.Bio,
@@ -203,12 +213,24 @@ func (h *Handler) batchUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, id := range valid {
 		if user, ok := users[id]; ok {
-			resp.Users = append(resp.Users, projectUser(id, user))
+			resp.Users = append(resp.Users, projectUser(id, user, batchSupersededKeys(user)))
 		} else {
 			resp.NotFound = append(resp.NotFound, id)
 		}
 	}
 	WriteJSON(w, http.StatusOK, resp)
+}
+
+// batchSupersededKeys is the superseded-key list a batch entry carries: the
+// row's, which RotateKeys keeps to the last db.RowSupersededKeys, cut to that
+// length here too so the response stays bounded whatever a row holds. 100
+// users at 8 keys each is about 2.6 MB, under Lambda's 6 MB response limit.
+func batchSupersededKeys(user *models.User) []models.SupersededKey {
+	keys := user.SupersededSigningKeys
+	if len(keys) > db.RowSupersededKeys {
+		keys = keys[len(keys)-db.RowSupersededKeys:]
+	}
+	return keys
 }
 
 func userNotFound(w http.ResponseWriter) {

@@ -73,7 +73,7 @@ export interface IncomingDM {
   readonly senderUserId: string
   readonly requestId: string
   /** The caller's own keys as the sender signed them. */
-  readonly recipientEd25519PublicKey: string
+  readonly recipientSigningPublicKey: string
   readonly recipientWrappingPublicKey: string
   readonly wrappedGroupKey: WireWrappedKey
   readonly admissionDay: string

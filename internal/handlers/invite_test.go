@@ -63,7 +63,7 @@ func endOfUTCDayStr(t time.Time) string {
 
 // signedCreateInviteRequest builds a genuinely-signed createInviteRequest
 // for inviter, matching signedCreateGroupRequest's own reasoning: a real
-// Ed25519 signature over the real payload, so acceptInvite/createInvite's
+// composite signature over the real payload, so acceptInvite/createInvite's
 // crypto.Verify calls exercise real cryptography. approxExpiresAt is rounded
 // to the end of its own UTC day (endOfUTCDayStr) before signing -- callers
 // pass roughly how far out they want the invite to expire, not the exact
@@ -76,7 +76,7 @@ func signedCreateInviteRequest(t *testing.T, inviter registeredUser, groupID str
 	}
 	expiresAtStr := endOfUTCDayStr(approxExpiresAt)
 	payload := crypto.InviteCreationPayload(inviteID, groupID, inviter.signPub, expiresAtStr)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -153,7 +153,7 @@ func signedCreateInviteRequestExact(t *testing.T, inviter registeredUser, groupI
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	payload := crypto.InviteCreationPayload(inviteID, groupID, inviter.signPub, expiresAtStr)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -228,6 +228,25 @@ func TestCreateInviteRejectsForgedSignature(t *testing.T) {
 	}
 }
 
+// TestCreateInviteRefusesABrokenMLDSAHalf: the creation signature is composite
+// (#407), so a valid Ed25519 half with a broken ML-DSA half is refused and no
+// invite is stored.
+func TestCreateInviteRefusesABrokenMLDSAHalf(t *testing.T) {
+	h := New(config.FromEnv(), testDB(t))
+	creator, creatorCookie := loggedInUser(t, h)
+	groupID := createTestGroupWithMembers(t, h, creator, creatorCookie)
+
+	req := signedCreateInviteRequest(t, creator, groupID, time.Now().Add(24*time.Hour))
+	req.CreationSignature = breakMLDSAHalf(t, req.CreationSignature)
+	rec := doJSON(t, h, http.MethodPost, "/api/groups/"+groupID+"/invites", creatorCookie, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if getRow(t, "INVITE#"+req.InviteID, "META") != nil {
+		t.Error("a refused invite left a row")
+	}
+}
+
 func createTestInvite(t *testing.T, h *Handler, inviter registeredUser, inviterCookie *http.Cookie, groupID string, expiresAt time.Time) string {
 	t.Helper()
 	req := signedCreateInviteRequest(t, inviter, groupID, expiresAt)
@@ -296,7 +315,7 @@ func TestGetInviteNotFound(t *testing.T) {
 func signedAcceptInviteRequest(t *testing.T, invitee registeredUser, inviteID string) acceptInviteRequest {
 	t.Helper()
 	payload := crypto.InviteAcceptancePayload(inviteID, invitee.signPub, invitee.wrapPub)
-	sig, err := crypto.Sign(invitee.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(invitee.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite acceptance: %v", err)
 	}
@@ -374,11 +393,11 @@ func TestCompleteInviteStoresAdmission(t *testing.T) {
 		t.Errorf("stored admission differs from the signed one: %+v vs %+v", got, adm)
 	}
 	// The stored fields must rebuild the signed payload, or no verifier can.
-	ed, _ := base64.StdEncoding.DecodeString(got.InviteeEd25519PublicKey)
+	ed, _ := base64.StdEncoding.DecodeString(got.InviteeSigningPublicKey)
 	x, _ := base64.StdEncoding.DecodeString(got.InviteeWrappingPublicKey)
 	sig, _ := base64.StdEncoding.DecodeString(got.Signature)
 	payload := crypto.AdmissionPayload(groupID, got.InviterUserID, got.InviteeUserID, ed, x, got.InviteID, got.InviterGrantRef, got.Day, got.Generation)
-	if !crypto.VerifyRecord(creator.signPub, crypto.ContextAdmission, payload, sig) {
+	if !crypto.CompositeVerify(creator.signPub, crypto.ContextAdmission, payload, sig) {
 		t.Error("stored admission does not verify under the inviter's key")
 	}
 
@@ -434,6 +453,7 @@ func TestCompleteInviteRejectsBadAdmission(t *testing.T) {
 		code   string
 	}{
 		{"signature by another key", withSig(good, byInvitee.Signature), 400, "bad_signature"},
+		{"signature with its ML-DSA half broken", withSig(good, breakMLDSAHalf(t, good.Signature)), 400, "bad_signature"},
 		{"signature over another invitee", withSig(good, overStranger.Signature), 400, "bad_signature"},
 		{"signature not base64", withSig(good, "!!!"), 400, ""},
 		{"signature empty", withSig(good, ""), 400, ""},
@@ -562,7 +582,7 @@ func signedAdmissionAt(t *testing.T, h *Handler, inviter registeredUser, groupID
 		grantRef, _ = currentGrantRef(m, group, inviter.userID)
 	}
 	payload := crypto.AdmissionPayload(groupID, inviter.userID, invitee.userID, invitee.signPub, invitee.wrapPub, inviteID, grantRef, day, generation)
-	sig, err := crypto.Sign(inviter.signPriv, crypto.ContextAdmission, payload)
+	sig, err := crypto.CompositeSign(inviter.signKey, crypto.ContextAdmission, payload)
 	if err != nil {
 		t.Fatalf("sign admission: %v", err)
 	}
@@ -621,7 +641,7 @@ func TestCreateInviteRejectsMillisecondPrecisionExpiresAt(t *testing.T) {
 	// RFC3339 string instead.
 	expiresAtStr := time.Now().Add(24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 	payload := crypto.InviteCreationPayload(inviteID, groupID, creator.signPub, expiresAtStr)
-	sig, err := crypto.Sign(creator.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(creator.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -718,7 +738,7 @@ func seedExpiredInvite(t *testing.T, h *Handler, creator registeredUser, groupID
 	pastExpiry := time.Now().Add(-1 * time.Hour)
 	expiresAtStr := pastExpiry.UTC().Format(time.RFC3339)
 	payload := crypto.InviteCreationPayload(inviteID, groupID, creator.signPub, expiresAtStr)
-	sig, err := crypto.Sign(creator.signPriv, crypto.ContextInvite, payload)
+	sig, err := crypto.CompositeSign(creator.signKey, crypto.ContextInvite, payload)
 	if err != nil {
 		t.Fatalf("sign invite creation: %v", err)
 	}
@@ -936,6 +956,30 @@ func TestAcceptInviteRejectsMalformedInviteMAC(t *testing.T) {
 	rec := doJSON(t, h, http.MethodPost, "/api/invites/"+inviteID+"/accept", inviteeCookie, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+// TestAcceptInviteRefusesABrokenMLDSAHalf: the acceptance signature is
+// composite (#407); a broken ML-DSA half is refused and the invite stays open.
+func TestAcceptInviteRefusesABrokenMLDSAHalf(t *testing.T) {
+	h := New(config.FromEnv(), testDB(t))
+	creator, creatorCookie := loggedInUser(t, h)
+	groupID := createTestGroupWithMembers(t, h, creator, creatorCookie)
+	inviteID := createTestInvite(t, h, creator, creatorCookie, groupID, time.Now().Add(24*time.Hour))
+
+	invitee, inviteeCookie := loggedInUser(t, h)
+	req := signedAcceptInviteRequest(t, invitee, inviteID)
+	req.AcceptanceSignature = breakMLDSAHalf(t, req.AcceptanceSignature)
+	rec := doJSON(t, h, http.MethodPost, "/api/invites/"+inviteID+"/accept", inviteeCookie, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var got getInviteResponse
+	if err := json.Unmarshal(doJSON(t, h, http.MethodGet, "/api/invites/"+inviteID, nil, nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted {
+		t.Error("a refused acceptance marked the invite accepted")
 	}
 }
 

@@ -46,14 +46,16 @@ func TestDecodeWrappedKeyRefusesX25519OnlyWraps(t *testing.T) {
 	}
 }
 
-// TestWrapBodiesFitTheirCaps checks every request body that carries a hybrid
-// wrap (about 1.1 KB larger than the X25519 wrap it replaced, #403) against
-// its MaxBytesReader cap, with every other field at the largest value the
-// handler accepts or a client sends. A body over its cap is refused before
-// it is read, so this is what would break first.
-func TestWrapBodiesFitTheirCaps(t *testing.T) {
+// TestSignedAndWrapBodiesFitTheirCaps checks every request body that carries
+// a hybrid wrap (about 1.1 KB larger than the X25519 wrap it replaced, #403)
+// or a composite signature (3373 bytes, 4500 in base64, where an Ed25519
+// signature was 64, #407) against its MaxBytesReader cap, with every other
+// field at the largest value the handler accepts or a client sends. A body
+// over its cap is refused before it is read, so this is what would break
+// first.
+func TestSignedAndWrapBodiesFitTheirCaps(t *testing.T) {
 	uuid := "00000000-0000-4000-8000-000000000000"
-	sig := b64(maxSignatureLen)
+	sig := b64(crypto.CompositeSignatureSize)
 	// A grant sort key is GRANT#<day>#<uuid>#<uuid>-ish; 256 is well past it.
 	ref := strings.Repeat("G", 256)
 	link := wrappedBlob{Nonce: b64(crypto.NonceSize), Ciphertext: b64(wrappedGroupKeyCiphertextSize)}
@@ -91,6 +93,18 @@ func TestWrapBodiesFitTheirCaps(t *testing.T) {
 		{"approve rewrap", approveRewrapRequest{Generation: math.MaxInt64, WrappedKey: fullWrap(), KeyEpoch: math.MaxUint64, wrapRecordFields: wr}, maxRewrapBodyBytes},
 		{"take over rotation", takeOverRotationRequest{Generation: math.MaxInt64, Link: link, WrappedKey: fullWrap(), StartSignature: sig, wrapRecordFields: wr}, maxRewrapBodyBytes},
 		{"self re-key", selfRekeyRequest{Generation: math.MaxInt64, Link: link, WrappedKey: fullWrap(), StartSignature: sig, wrapRecordFields: wr}, maxRewrapBodyBytes},
+
+		// Signed, no wrap (#407).
+		{"create invite", createInviteRequest{InviteID: uuid, ExpiresAt: ref, CreationSignature: sig}, maxInviteBodyBytes},
+		{"accept invite", acceptInviteRequest{AcceptanceSignature: sig, InviteMAC: b64(inviteMACSize)}, maxInviteBodyBytes},
+		{"create join request", createJoinRequestRequest{RequestID: uuid, Signature: sig}, maxJoinRequestBodyBytes},
+		{"change role", changeRoleRequest{Role: "ambassador", GrantSortKey: ref, GrantorGrantRef: ref, Signature: sig}, maxChangeRoleBodyBytes},
+		{"leave with demotion and rotation", leaveGroupRequest{GrantSortKey: ref, GrantorGrantRef: ref, Signature: sig, Rotation: &leaveRotationRequest{Generation: math.MaxInt64, StartSignature: sig}}, maxChangeRoleBodyBytes},
+		{"readmit", readmitRequest{InviteID: uuid, Generation: math.MaxInt64, InviterGrantRef: ref, Day: "2026-12-04", Signature: sig}, maxChangeRoleBodyBytes},
+		{"designate successor", putDesignationRequest{DesignationSortKey: ref, SuccessorUserID: uuid, PeriodDays: math.MaxInt32, AdminGrantRef: ref, Signature: sig}, maxDesignationBodyBytes},
+		{"claim designation", claimDesignationRequest{DesignationSortKey: ref, ClaimSortKey: ref, Signature: sig}, maxClaimBodyBytes},
+		{"verification", verificationRequest{Fingerprint: ref, VerifierSigningPublicKey: b64(crypto.CompositePublicKeySize), Signature: sig, SignedDay: "2026-12-04"}, maxVerificationBodyBytes},
+		{"pin, most keys", maxPin(), maxPinBodyBytes},
 	}
 	for _, tc := range cases {
 		b, err := json.Marshal(tc.body)
@@ -104,4 +118,19 @@ func TestWrapBodiesFitTheirCaps(t *testing.T) {
 		}
 		t.Logf("%s: %d of %d bytes", tc.name, len(b), tc.cap)
 	}
+}
+
+// maxPin is a pin at its largest: maxPinSigningKeys composite signing keys.
+func maxPin() pinRequest {
+	p := pinRequest{
+		WrappingPublicKey:      b64(crypto.XWingPublicKeySize),
+		PinnerSigningPublicKey: b64(crypto.CompositePublicKeySize),
+		Signature:              b64(crypto.CompositeSignatureSize),
+		KeyEpoch:               math.MaxUint64,
+		SignedDay:              "2026-12-04",
+	}
+	for range maxPinSigningKeys {
+		p.SigningPublicKeys = append(p.SigningPublicKeys, b64(crypto.CompositePublicKeySize))
+	}
+	return p
 }

@@ -64,7 +64,7 @@ func signedComment(t *testing.T, gid string, author registeredUser, o copts) cre
 		signedCt = o.signedCt
 	}
 	payload := crypto.SignedPayload(author.userID, gid, "CMT#"+signedPath, uint64(o.generation), o.signedDay, signedCt)
-	sig, err := crypto.Sign(o.signer.signPriv, crypto.ContextComment, payload)
+	sig, err := crypto.CompositeSign(o.signer.signKey, crypto.ContextComment, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,11 +257,16 @@ func TestCreateCommentRefusesWhatItShould(t *testing.T) {
 		{"signed as a post", cookie, pid, func() createCommentRequest {
 			r := signedComment(t, gid, owner, copts{})
 			payload := crypto.SignedPayload(owner.userID, gid, "CMT#0001", 0, r.SignedDay, mustDecode(t, r.Ciphertext))
-			sig, _ := crypto.Sign(owner.signPriv, crypto.ContextPost, payload)
+			sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextPost, payload)
 			r.Signature = base64.StdEncoding.EncodeToString(sig)
 			return r
 		}(), http.StatusBadRequest, "bad_signature"},
 		{"signed by someone else", cookie, pid, signedComment(t, gid, owner, copts{signer: other}), http.StatusBadRequest, "bad_signature"},
+		{"ML-DSA half broken", cookie, pid, func() createCommentRequest {
+			r := signedComment(t, gid, owner, copts{})
+			r.Signature = breakMLDSAHalf(t, r.Signature)
+			return r
+		}(), http.StatusBadRequest, "bad_signature"},
 		{"wrong generation", cookie, pid, signedComment(t, gid, owner, copts{generation: 1}), http.StatusConflict, "generation_stale"},
 		{"signing day too old", cookie, pid, signedComment(t, gid, owner, copts{signedDay: time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")}), http.StatusBadRequest, "clock_skew"},
 		{"signing day not a date", cookie, pid, signedComment(t, gid, owner, copts{signedDay: "yesterday"}), http.StatusBadRequest, ""},

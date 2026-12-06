@@ -24,8 +24,8 @@ import type {
 } from '@/lib/api/joinRequests'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import * as ed25519 from '@/lib/crypto/ed25519'
-import { verifyRecord } from '@/lib/crypto/halves'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeVerify } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
 import { evaluatePin, servedSigningKeySet } from '@/lib/crypto/pin'
@@ -235,18 +235,18 @@ async function inspect(
   if (request.userId === deps.selfUserId) {
     return { ok: false, kind: 'rejected', message: 'You cannot approve your own request.' }
   }
-  let edKey: Uint8Array
+  let signingKey: Uint8Array
   let xKey: Uint8Array
   let signature: Uint8Array
   try {
-    edKey = base64ToBytes(request.ed25519PublicKey)
+    signingKey = base64ToBytes(request.signingPublicKey)
     xKey = base64ToBytes(request.wrappingPublicKey)
     signature = base64ToBytes(request.signature)
   } catch {
     return { ok: false, kind: 'badSignature' }
   }
-  const payload = joinRequestPayload(request.requestId, groupId, request.userId, edKey, xKey)
-  if (!verifyRecord(edKey, ed25519.SigningContext.JoinRequest, payload, signature)) {
+  const payload = joinRequestPayload(request.requestId, groupId, request.userId, signingKey, xKey)
+  if (!compositeVerify(signingKey, SigningContext.JoinRequest, payload, signature)) {
     return { ok: false, kind: 'badSignature' }
   }
 
@@ -288,7 +288,7 @@ async function inspect(
   // The wrap goes to the keys they signed, and the server refuses it unless those are still their
   // current keys. Check that here too, so a request signed under old keys is never confirmed.
   if (
-    !sameKey(served.signingPublicKey, request.ed25519PublicKey) ||
+    !sameKey(served.signingPublicKey, request.signingPublicKey) ||
     !sameKey(served.wrappingPublicKey, request.wrappingPublicKey)
   ) {
     return { ok: false, kind: 'requesterKeysChanged' }
@@ -299,7 +299,7 @@ async function inspect(
     signingKeys,
     firstSight: verdict === 'first-sight',
     // Of the keys the requester SIGNED, which the check above made equal to the served ones.
-    fingerprint: fingerprint(edKey, xKey),
+    fingerprint: fingerprint(signingKey, xKey),
   }
 }
 
@@ -400,7 +400,7 @@ export async function runApproveJoinRequest(
       userId: deps.selfUserId,
       groupId,
       subjectUserId: request.userId,
-      subjectEd25519PublicKey: request.ed25519PublicKey,
+      subjectSigningPublicKey: request.signingPublicKey,
       subjectWrappingPublicKey: request.wrappingPublicKey,
       inviteId: request.requestId,
       inviterGrantRef: grantRef,

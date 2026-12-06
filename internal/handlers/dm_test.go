@@ -54,7 +54,7 @@ func dmRequestFor(t *testing.T, sender, recipient registeredUser) createGroupReq
 	body.Admission.Day = time.Now().UTC().Format("2006-01-02")
 	payload := crypto.AdmissionPayload(req.GroupID, sender.userID, recipient.userID, recipient.signPub, recipient.wrapPub,
 		body.RequestID, req.RootGrantSortKey, body.Admission.Day, 0)
-	sig, err := crypto.Sign(sender.signPriv, crypto.ContextAdmission, payload)
+	sig, err := crypto.CompositeSign(sender.signKey, crypto.ContextAdmission, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestCreateDMWritesTheSendersSideOnly(t *testing.T) {
 		t.Fatalf("slot = %v, %v", slot, err)
 	}
 	if slot.SenderUserID != f.sender.userID || slot.RequestID != req.DM.RequestID ||
-		string(slot.RecipientEd25519) != string(f.recipient.signPub) || string(slot.RecipientWrappingPublicKey) != string(f.recipient.wrapPub) {
+		string(slot.RecipientSigningPublicKey) != string(f.recipient.signPub) || string(slot.RecipientWrappingPublicKey) != string(f.recipient.wrapPub) {
 		t.Errorf("slot = %+v", slot)
 	}
 	if slot.GSI1PK != "USER#"+f.recipient.userID || slot.GSI1SK != "DMREQ#"+req.GroupID {
@@ -203,22 +203,31 @@ func TestCreateDMRefusals(t *testing.T) {
 		{"day far in the past", func(r *createGroupRequest) { r.DM.Admission.Day = "2020-01-01" }, 400, "clock_skew"},
 		{"admission signed for other keys", func(r *createGroupRequest) {
 			p := crypto.AdmissionPayload(r.GroupID, f.sender.userID, f.recipient.userID, stranger.signPub, stranger.wrapPub, r.DM.RequestID, r.RootGrantSortKey, r.DM.Admission.Day, 0)
-			s, _ := crypto.Sign(f.sender.signPriv, crypto.ContextAdmission, p)
+			s, _ := crypto.CompositeSign(f.sender.signKey, crypto.ContextAdmission, p)
 			r.DM.Admission.Signature = base64.StdEncoding.EncodeToString(s)
 		}, 400, "bad_signature"},
+		{"admission with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.DM.Admission.Signature = breakMLDSAHalf(t, r.DM.Admission.Signature)
+		}, 400, "bad_signature"},
+		{"trust anchor with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.TrustAnchorSignature = breakMLDSAHalf(t, r.TrustAnchorSignature)
+		}, 400, ""},
+		{"root grant with its ML-DSA half broken", func(r *createGroupRequest) {
+			r.RootGrantSignature = breakMLDSAHalf(t, r.RootGrantSignature)
+		}, 400, ""},
 		{"admission signed by someone else", func(r *createGroupRequest) {
 			p := crypto.AdmissionPayload(r.GroupID, f.sender.userID, f.recipient.userID, f.recipient.signPub, f.recipient.wrapPub, r.DM.RequestID, r.RootGrantSortKey, r.DM.Admission.Day, 0)
-			s, _ := crypto.Sign(stranger.signPriv, crypto.ContextAdmission, p)
+			s, _ := crypto.CompositeSign(stranger.signKey, crypto.ContextAdmission, p)
 			r.DM.Admission.Signature = base64.StdEncoding.EncodeToString(s)
 		}, 400, "bad_signature"},
 		{"admission for another grant ref", func(r *createGroupRequest) {
 			p := crypto.AdmissionPayload(r.GroupID, f.sender.userID, f.recipient.userID, f.recipient.signPub, f.recipient.wrapPub, r.DM.RequestID, "GRANT#other", r.DM.Admission.Day, 0)
-			s, _ := crypto.Sign(f.sender.signPriv, crypto.ContextAdmission, p)
+			s, _ := crypto.CompositeSign(f.sender.signKey, crypto.ContextAdmission, p)
 			r.DM.Admission.Signature = base64.StdEncoding.EncodeToString(s)
 		}, 400, "bad_signature"},
 		{"admission for another generation", func(r *createGroupRequest) {
 			p := crypto.AdmissionPayload(r.GroupID, f.sender.userID, f.recipient.userID, f.recipient.signPub, f.recipient.wrapPub, r.DM.RequestID, r.RootGrantSortKey, r.DM.Admission.Day, 1)
-			s, _ := crypto.Sign(f.sender.signPriv, crypto.ContextAdmission, p)
+			s, _ := crypto.CompositeSign(f.sender.signKey, crypto.ContextAdmission, p)
 			r.DM.Admission.Signature = base64.StdEncoding.EncodeToString(s)
 		}, 400, "bad_signature"},
 	}

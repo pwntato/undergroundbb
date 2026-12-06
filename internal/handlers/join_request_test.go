@@ -27,7 +27,7 @@ import (
 func signedJoinRequest(t *testing.T, user registeredUser, groupID, requestID string) createJoinRequestRequest {
 	t.Helper()
 	payload := crypto.JoinRequestPayload(requestID, groupID, user.userID, user.signPub, user.wrapPub)
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextJoinRequest, payload)
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextJoinRequest, payload)
 	if err != nil {
 		t.Fatalf("sign join request: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestCreateJoinRequestStoresPendingRowWithTheRequestersKeys(t *testing.T) {
 	if jr.Status != models.JoinRequestPending || jr.RequestID != id || jr.RequesterUserID != f.requester.userID {
 		t.Errorf("row = %+v", jr)
 	}
-	if string(jr.Ed25519PublicKey) != string(f.requester.signPub) || string(jr.WrappingPublicKey) != string(f.requester.wrapPub) {
+	if string(jr.SigningPublicKey) != string(f.requester.signPub) || string(jr.WrappingPublicKey) != string(f.requester.wrapPub) {
 		t.Error("the row holds keys other than the requester's own")
 	}
 	if jr.GSI1PK != "USER#"+f.requester.userID || !strings.HasPrefix(jr.GSI1SK, "REQ#"+time.Now().UTC().Format("2006-01-02")+"#") {
@@ -158,10 +158,15 @@ func TestCreateJoinRequestRefusals(t *testing.T) {
 			"other group":      signedJoinRequest(t, f.requester, newRequestID(t), id),
 			"other request id": {RequestID: id, Signature: signedJoinRequest(t, f.requester, f.groupID, newRequestID(t)).Signature},
 			"another user":     signedJoinRequest(t, other, f.groupID, id),
+			"ML-DSA half broken": func() createJoinRequestRequest {
+				r := signedJoinRequest(t, f.requester, f.groupID, id)
+				r.Signature = breakMLDSAHalf(t, r.Signature)
+				return r
+			}(),
 			// The right keys and request, signed over someone else's uuid: a signature for a different account.
 			"another user's uuid": {RequestID: id, Signature: func() string {
 				payload := crypto.JoinRequestPayload(id, f.groupID, other.userID, f.requester.signPub, f.requester.wrapPub)
-				sig, err := crypto.Sign(f.requester.signPriv, crypto.ContextJoinRequest, payload)
+				sig, err := crypto.CompositeSign(f.requester.signKey, crypto.ContextJoinRequest, payload)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -336,12 +341,12 @@ func TestListJoinRequestsReturnsPendingRequestsWithTheirSignedKeys(t *testing.T)
 	if e.UserID != f.requester.userID || e.RequestID != id {
 		t.Errorf("entry = %+v", e)
 	}
-	if e.Ed25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || e.WrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
+	if e.SigningPublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || e.WrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
 		t.Errorf("the entry does not carry the requester's signed keys: %+v", e)
 	}
 	// The approver's client verifies this itself.
 	sig, _ := base64.StdEncoding.DecodeString(e.Signature)
-	if !crypto.VerifyRecord(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
+	if !crypto.CompositeVerify(f.requester.signPub, crypto.ContextJoinRequest, crypto.JoinRequestPayload(e.RequestID, f.groupID, f.requester.userID, f.requester.signPub, f.requester.wrapPub), sig) {
 		t.Error("the listed signature does not verify against the listed request id, group and keys")
 	}
 	if e.Day != time.Now().UTC().Format("2006-01-02") {
@@ -497,13 +502,13 @@ func TestApproveJoinRequestAdmitsTheRequesterAndStoresTheAdmission(t *testing.T)
 	if rec2.InviteID != id || rec2.InviterUserID != f.admin.userID {
 		t.Errorf("admission = invite id %q inviter %q, want request id %q and approver %q", rec2.InviteID, rec2.InviterUserID, id, f.admin.userID)
 	}
-	if rec2.InviteeEd25519PublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || rec2.InviteeWrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
+	if rec2.InviteeSigningPublicKey != base64.StdEncoding.EncodeToString(f.requester.signPub) || rec2.InviteeWrappingPublicKey != base64.StdEncoding.EncodeToString(f.requester.wrapPub) {
 		t.Error("the admission names keys other than the ones the requester signed")
 	}
 	admSig, _ := base64.StdEncoding.DecodeString(rec2.Signature)
 	admPayload := crypto.AdmissionPayload(f.groupID, f.admin.userID, f.requester.userID, f.requester.signPub, f.requester.wrapPub,
 		rec2.InviteID, rec2.InviterGrantRef, rec2.Day, rec2.Generation)
-	if !crypto.VerifyRecord(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
+	if !crypto.CompositeVerify(f.admin.signPub, crypto.ContextAdmission, admPayload, admSig) {
 		t.Error("the stored admission does not verify under the approver's key from its own listed fields")
 	}
 	// The approved user is now in the group's own listing.
@@ -544,6 +549,15 @@ func TestApproveJoinRequestRefusals(t *testing.T) {
 			t.Errorf("%d %s, want 400 admission_required", rec.Code, rec.Body.String())
 		}
 	})
+	t.Run("an admission with its ML-DSA half broken", func(t *testing.T) {
+		body := approveBodyFor(t, f.h, f.admin, f.groupID, id, f.requester)
+		body.Admission.Signature = breakMLDSAHalf(t, body.Admission.Signature)
+		rec := doJSON(t, f.h, http.MethodPost, path, f.adminCookie, body)
+		if rec.Code != http.StatusBadRequest || errCode(t, rec) != "bad_signature" {
+			t.Errorf("%d %s, want 400 bad_signature", rec.Code, rec.Body.String())
+		}
+		assertStillPending(t)
+	})
 	t.Run("an admission signed for other keys than the ones requested", func(t *testing.T) {
 		other, _ := loggedInUser(t, f.h)
 		body := approveBodyFor(t, f.h, f.admin, f.groupID, id, f.requester)
@@ -558,7 +572,7 @@ func TestApproveJoinRequestRefusals(t *testing.T) {
 		body := approveBodyFor(t, f.h, f.admin, f.groupID, id, f.requester)
 		payload := crypto.AdmissionPayload(f.groupID, f.admin.userID, f.requester.userID, f.requester.signPub, f.requester.wrapPub,
 			id, body.Admission.InviterGrantRef, body.Admission.Day, 0)
-		forged, err := crypto.Sign(f.requester.signPriv, crypto.ContextAdmission, payload)
+		forged, err := crypto.CompositeSign(f.requester.signKey, crypto.ContextAdmission, payload)
 		if err != nil {
 			t.Fatal(err)
 		}

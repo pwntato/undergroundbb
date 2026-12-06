@@ -76,7 +76,7 @@ type createInviteRequest struct {
 	// against minInviteTTL/maxInviteTTL below, and used to derive the
 	// stored TTL (db.CreateInvite rounds it to the end of its UTC day).
 	ExpiresAt string `json:"expiresAt"`
-	// CreationSignature is crypto.Sign(inviterPriv, ContextInvite,
+	// CreationSignature is crypto.CompositeSign(inviterKey, ContextInvite,
 	// crypto.InviteCreationPayload(inviteId, groupId, inviterSigningPublicKey,
 	// expiresAt)).
 	CreationSignature string `json:"creationSignature"`
@@ -184,7 +184,7 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	creationSig, err := decodeBase64Field(req.CreationSignature, ed25519SignatureSize, maxSignatureLen)
+	creationSig, err := decodeBase64Field(req.CreationSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "creationSignature: "+err.Error())
 		return
@@ -200,7 +200,7 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := crypto.InviteCreationPayload(req.InviteID, groupID, inviter.SigningPublicKey, req.ExpiresAt)
-	if !crypto.VerifyRecord(inviter.SigningPublicKey, crypto.ContextInvite, payload, creationSig) {
+	if !crypto.CompositeVerify(inviter.SigningPublicKey, crypto.ContextInvite, payload, creationSig) {
 		WriteError(w, http.StatusBadRequest, "creationSignature: does not verify against the caller's current signing key")
 		return
 	}
@@ -434,9 +434,9 @@ func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
 // writes under -- unlike GET /api/invites/{id}, which is deliberately
 // reachable before signup so the invite's content can be shown first.
 type acceptInviteRequest struct {
-	// AcceptanceSignature is crypto.Sign(inviteePriv, ContextInvite,
-	// crypto.InviteAcceptancePayload(inviteId, ed25519Pub, wrappingPub)) --
-	// ed25519Pub/wrappingPub are NOT separate request fields; they are read
+	// AcceptanceSignature is crypto.CompositeSign(inviteeKey, ContextInvite,
+	// crypto.InviteAcceptancePayload(inviteId, signingPub, wrappingPub)) --
+	// signingPub/wrappingPub are NOT separate request fields; they are read
 	// from the caller's own session-authenticated PROFILE, the same
 	// "re-derive from the session, never trust the request" split every
 	// other signing key in this handler package gets.
@@ -489,7 +489,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
-	acceptanceSig, err := decodeBase64Field(req.AcceptanceSignature, ed25519SignatureSize, maxSignatureLen)
+	acceptanceSig, err := decodeBase64Field(req.AcceptanceSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "acceptanceSignature: "+err.Error())
 		return
@@ -517,7 +517,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	// Step 1's signature, checked BEFORE the expiry -- see this handler's
 	// own doc comment for why the order is load-bearing, not stylistic.
 	creationPayload := crypto.InviteCreationPayload(inviteID, invite.GroupID, invite.InviterSigningPublicKey, invite.ExpiresAt)
-	if !crypto.VerifyRecord(invite.InviterSigningPublicKey, crypto.ContextInvite, creationPayload, invite.CreationSignature) {
+	if !crypto.CompositeVerify(invite.InviterSigningPublicKey, crypto.ContextInvite, creationPayload, invite.CreationSignature) {
 		WriteError(w, http.StatusBadRequest, "invite's own creation signature does not verify -- this invite cannot be trusted")
 		return
 	}
@@ -539,7 +539,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	acceptancePayload := crypto.InviteAcceptancePayload(inviteID, invitee.SigningPublicKey, invitee.WrappingPublicKey)
-	if !crypto.VerifyRecord(invitee.SigningPublicKey, crypto.ContextInvite, acceptancePayload, acceptanceSig) {
+	if !crypto.CompositeVerify(invitee.SigningPublicKey, crypto.ContextInvite, acceptancePayload, acceptanceSig) {
 		WriteError(w, http.StatusBadRequest, "acceptanceSignature: does not verify against the caller's current keys")
 		return
 	}
@@ -566,7 +566,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	err = h.db.AcceptInvite(r.Context(), db.AcceptInviteInput{
 		InviteID:                 inviteID,
 		InvitedUserID:            userID,
-		InvitedEd25519PublicKey:  invitee.SigningPublicKey,
+		InvitedSigningPublicKey:  invitee.SigningPublicKey,
 		InvitedWrappingPublicKey: invitee.WrappingPublicKey,
 		AcceptanceSignature:      acceptanceSig,
 		InviteMAC:                inviteMAC,
@@ -600,7 +600,7 @@ type pendingInviteCompletionEntry struct {
 	InviteID                 string `json:"inviteId"`
 	GroupID                  string `json:"groupId"`
 	InvitedUserID            string `json:"invitedUserId"`
-	InvitedEd25519PublicKey  string `json:"invitedEd25519PublicKey"`
+	InvitedSigningPublicKey  string `json:"invitedSigningPublicKey"`
 	InvitedWrappingPublicKey string `json:"invitedWrappingPublicKey"`
 	AcceptanceSignature      string `json:"acceptanceSignature"`
 	// InviteMAC is served back opaquely -- see
@@ -639,7 +639,7 @@ func (h *Handler) pendingInviteCompletions(w http.ResponseWriter, r *http.Reques
 			InviteID:                 p.InviteID,
 			GroupID:                  p.GroupID,
 			InvitedUserID:            p.InvitedUserID,
-			InvitedEd25519PublicKey:  encodeBase64(p.InvitedEd25519PublicKey),
+			InvitedSigningPublicKey:  encodeBase64(p.InvitedSigningPublicKey),
 			InvitedWrappingPublicKey: encodeBase64(p.InvitedWrappingPublicKey),
 			AcceptanceSignature:      encodeBase64(p.AcceptanceSignature),
 			InviteMAC:                encodeBase64(p.InviteMAC),
@@ -740,7 +740,7 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission: required; reload to get the current app", "admission_required")
 		return
 	}
-	admissionSig, err := decodeBase64Field(req.Admission.Signature, ed25519SignatureSize, maxSignatureLen)
+	admissionSig, err := decodeBase64Field(req.Admission.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "admission.signature: "+err.Error())
 		return
@@ -843,8 +843,8 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admissionPayload := crypto.AdmissionPayload(match.GroupID, userID, match.InvitedUserID,
-		match.InvitedEd25519PublicKey, match.InvitedWrappingPublicKey, inviteID, currentRef, req.Admission.Day, req.Generation)
-	if !crypto.VerifyRecord(inviter.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
+		match.InvitedSigningPublicKey, match.InvitedWrappingPublicKey, inviteID, currentRef, req.Admission.Day, req.Generation)
+	if !crypto.CompositeVerify(inviter.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}
@@ -860,7 +860,7 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if invitee.DeletedAt == "" && (!bytes.Equal(invitee.WrappingPublicKey, match.InvitedWrappingPublicKey) ||
-		!bytes.Equal(invitee.SigningPublicKey, match.InvitedEd25519PublicKey)) {
+		!bytes.Equal(invitee.SigningPublicKey, match.InvitedSigningPublicKey)) {
 		h.writeInviteeKeysChanged(w, r, inviteID, userID)
 		return
 	}
@@ -878,7 +878,7 @@ func (h *Handler) completeInvite(w http.ResponseWriter, r *http.Request) {
 		Admission: models.Admission{
 			InviterUserID:            userID,
 			InviteID:                 inviteID,
-			InviteeEd25519PublicKey:  match.InvitedEd25519PublicKey,
+			InviteeSigningPublicKey:  match.InvitedSigningPublicKey,
 			InviteeWrappingPublicKey: match.InvitedWrappingPublicKey,
 			InviterGrantRef:          currentRef,
 			Day:                      req.Admission.Day,

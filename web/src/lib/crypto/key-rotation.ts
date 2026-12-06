@@ -2,7 +2,7 @@
 // Mirrors internal/crypto/keyrotation.go and the roster helpers in
 // internal/crypto/pin.go byte-for-byte (pinned by the shared vectors).
 //
-// A rotation is signed twice over one payload: by the OLD Ed25519 key (proves
+// A rotation is signed twice over one payload: by the OLD composite signing key (proves
 // the caller holds the keys being replaced) and by the NEW one (proves the
 // caller holds the new private key). Both sign under SigningContext.KeyRotation.
 

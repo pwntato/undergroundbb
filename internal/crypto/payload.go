@@ -24,7 +24,7 @@ import (
 // ciphertext hash computed as raw SHA-256 (32 bytes, no further encoding).
 // Length-prefixing avoids the ambiguity a bare separator has — a field
 // containing the separator byte — at the cost of 4 bytes per field, which is
-// immaterial next to an Ed25519 signature. generation is encoded as its
+// immaterial next to a composite signature. generation is encoded as its
 // decimal string representation, not raw bytes, so the payload is stable
 // under any future change to how generation numbers are stored.
 //

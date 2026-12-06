@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MemberEntry } from '@/lib/api/groups'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import { sign, SigningContext } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign } from '@/lib/crypto/composite'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { findChanged, findDormant, loadDormancy } from './dormancy'
 import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
@@ -148,7 +149,7 @@ describe('changed keys (#62)', () => {
       signingPublicKeys: [bytesToBase64(key.publicKey)],
       wrappingPublicKey: bytesToBase64(WRAP),
       pinnerSigningPublicKey: bytesToBase64(me.publicKey),
-      signature: bytesToBase64(sign(signer, SigningContext.Pin, payload)),
+      signature: bytesToBase64(compositeSign(signer, SigningContext.Pin, payload)),
       keyEpoch,
       signedDay: '2026-10-01',
     }
@@ -282,7 +283,7 @@ describe('changed keys (#62)', () => {
       signingPublicKeys: [bytesToBase64(old.publicKey)],
       wrappingPublicKey: bytesToBase64(WRAP),
       pinnerSigningPublicKey: bytesToBase64(meNew.publicKey),
-      signature: bytesToBase64(sign(meNew, SigningContext.Pin, payload)),
+      signature: bytesToBase64(compositeSign(meNew, SigningContext.Pin, payload)),
       keyEpoch: 0,
       signedDay: '2026-10-01',
     }

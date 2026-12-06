@@ -13,6 +13,8 @@ import { DecryptionFailedError } from './aesgcm.js'
 // are covered by that hash. Needs `worker-src blob:` in the CSP (terraform/cloudfront.tf).
 import CryptoWorker from './worker.ts?worker&inline'
 import { InviteMACError, type WireWrapped } from './credential-material.js'
+import type { SignatureVerdict } from './post-check.js'
+import type { SignatureCheck } from './signature-check.js'
 import type {
   OpenPreferencesRequest,
   OpenPreferencesResponse,
@@ -63,6 +65,8 @@ import type {
   OpenedComment,
   OpenPostsRequest,
   OpenPostsResponse,
+  CheckSignaturesRequest,
+  CheckSignaturesResponse,
   OpenedPost,
   SealedPost,
   GenerateSignupMaterialRequest,
@@ -241,7 +245,7 @@ export function generateSignupMaterial(
   })
 }
 
-/** Runs completeLogin in the crypto worker, returning the Ed25519 signature over the challenge nonce. */
+/** Runs completeLogin in the crypto worker, returning the composite signature over the challenge nonce. */
 export function completeLogin(req: Omit<CompleteLoginRequest, 'kind' | 'id'>): Promise<string> {
   const id = nextRequestID()
   const fullReq: CompleteLoginRequest = { kind: 'completeLogin', id, ...req }
@@ -1117,6 +1121,41 @@ export function openPosts(
         return
       }
       reject(new Error(`worker: unexpected response kind ${msg.kind} for openPosts`))
+    }
+    cleanup = attachFailureHandlers(w, onMessage, reject)
+    w.addEventListener('message', onMessage)
+    w.postMessage(fullReq)
+  })
+}
+
+/**
+ * Checks a page of post and comment signatures in the worker -- #407. One
+ * verdict per item, in request order. Rejects only if the worker fails;
+ * callers go through checkSignaturesOrUnchecked.
+ */
+export function checkSignatures(
+  items: readonly SignatureCheck[],
+): Promise<readonly SignatureVerdict[]> {
+  const id = nextRequestID()
+  const fullReq: CheckSignaturesRequest = { kind: 'checkSignatures', id, items }
+  return new Promise((resolve, reject) => {
+    const w = getWorker()
+    let cleanup: () => void
+    const onMessage = (event: MessageEvent<WorkerResponse>): void => {
+      const msg = event.data
+      if (msg.id !== id) {
+        return
+      }
+      cleanup()
+      if (msg.kind === 'error') {
+        reject(reconstructWorkerError(msg))
+        return
+      }
+      if (msg.kind === 'checkSignaturesDone') {
+        resolve((msg as CheckSignaturesResponse).result)
+        return
+      }
+      reject(new Error(`worker: unexpected response kind ${msg.kind} for checkSignatures`))
     }
     cleanup = attachFailureHandlers(w, onMessage, reject)
     w.addEventListener('message', onMessage)

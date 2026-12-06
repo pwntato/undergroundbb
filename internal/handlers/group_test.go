@@ -47,14 +47,14 @@ func signedCreateGroupRequest(t *testing.T, user registeredUser) createGroupRequ
 	}
 
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign trust anchor: %v", err)
 	}
 
 	rootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign root grant: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestCreateGroupRetrySucceeds(t *testing.T) {
 	retry := first
 	retryRootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	retryGrantPayload := crypto.RoleGrantPayload(first.GroupID, user.userID, "admin", retryRootGrantSortKey, "")
-	retryGrantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, retryGrantPayload)
+	retryGrantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, retryGrantPayload)
 	if err != nil {
 		t.Fatalf("sign retry root grant: %v", err)
 	}
@@ -183,13 +183,13 @@ func TestCreateGroupRejectsStaleGrantDay(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	staleSortKey := testGrantSortKey(t, user.userID, time.Now().AddDate(0, 0, -10))
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", staleSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -277,13 +277,13 @@ func TestCreateGroupRejectsSignatureFromAnotherUser(t *testing.T) {
 	// caller's -- crypto.Verify at the handler will check it against the
 	// caller's own stored SigningPublicKey and must fail.
 	anchorPayload := crypto.TrustAnchorPayload(other.userID, other.signPub, groupID)
-	anchorSig, err := crypto.Sign(other.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(other.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	rootGrantSortKey := testGrantSortKey(t, caller.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, caller.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(caller.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(caller.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -467,13 +467,13 @@ func TestCreateGroupPublicRejectsWhitespaceOnlyName(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	rootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -525,13 +525,13 @@ func TestCreateGroupPublicRejectsCiphertextFields(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	rootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -565,13 +565,13 @@ func TestCreateGroupPublicRequiresName(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	rootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -607,13 +607,13 @@ func TestCreateGroupPublicSuccess(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, groupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	rootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(groupID, user.userID, "admin", rootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -696,13 +696,13 @@ func TestListGroupsReturnsPublicAndPrivate(t *testing.T) {
 		t.Fatalf("idgen.UUID: %v", err)
 	}
 	anchorPayload := crypto.TrustAnchorPayload(user.userID, user.signPub, publicGroupID)
-	anchorSig, err := crypto.Sign(user.signPriv, crypto.ContextTrustAnchor, anchorPayload)
+	anchorSig, err := crypto.CompositeSign(user.signKey, crypto.ContextTrustAnchor, anchorPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	publicRootGrantSortKey := testGrantSortKey(t, user.userID, time.Now())
 	grantPayload := crypto.RoleGrantPayload(publicGroupID, user.userID, "admin", publicRootGrantSortKey, "")
-	grantSig, err := crypto.Sign(user.signPriv, crypto.ContextRoleGrant, grantPayload)
+	grantSig, err := crypto.CompositeSign(user.signKey, crypto.ContextRoleGrant, grantPayload)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}

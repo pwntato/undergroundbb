@@ -1,4 +1,4 @@
-// Tests for checkGrants with real Ed25519 keys through the same signing
+// Tests for checkGrants with real composite signing keys through the same signing
 // helpers the app uses. The chain rules themselves are covered in
 // lib/crypto/grant-chain.test.ts; this file covers what the runner adds:
 // paging, key-history fetching, the anchor pin states, and failure handling.
@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ListGrantsResponse } from '@/lib/api/groups'
 import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import type { DesignationRecord, GrantRecord } from '@/lib/crypto/grant-chain'
 import {
   roleGrantPayload,
@@ -36,7 +37,7 @@ const sk = (subject: string, day: string) =>
 const b64 = bytesToBase64
 
 function grant(
-  key: SigningKey,
+  key: CompositeSigningKey,
   subject: string,
   role: string,
   grantor: string,
@@ -44,7 +45,7 @@ function grant(
   ref: string,
   sortKey = sk(subject, day),
 ): GrantRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.RoleGrant,
     roleGrantPayload(GROUP, subject, role, sortKey, ref),
@@ -59,7 +60,7 @@ function grant(
   }
 }
 
-function user(id: string, key: SigningKey): UserProjection {
+function user(id: string, key: CompositeSigningKey): UserProjection {
   return {
     userId: id,
     username: id,
@@ -79,7 +80,7 @@ function world() {
     creatorUserId: CREATOR,
     creatorSigningPublicKey: b64(creatorKey.publicKey),
     trustAnchorSignature: b64(
-      sign(
+      compositeSign(
         creatorKey,
         SigningContext.TrustAnchor,
         trustAnchorPayload(CREATOR, creatorKey.publicKey, GROUP),
@@ -139,7 +140,7 @@ function deps(
         signingPublicKeys,
         wrappingPublicKey,
         pinnerSigningPublicKey: b64(w.selfKey.publicKey),
-        signature: b64(sign(w.selfKey, SigningContext.Pin, payload)),
+        signature: b64(compositeSign(w.selfKey, SigningContext.Pin, payload)),
         keyEpoch,
         signedDay: '2026-10-21',
       })
@@ -215,7 +216,11 @@ describe('checkGrants', () => {
       ...w.anchor,
       creatorSigningPublicKey: b64(evil.publicKey),
       trustAnchorSignature: b64(
-        sign(evil, SigningContext.TrustAnchor, trustAnchorPayload(CREATOR, evil.publicKey, GROUP)),
+        compositeSign(
+          evil,
+          SigningContext.TrustAnchor,
+          trustAnchorPayload(CREATOR, evil.publicKey, GROUP),
+        ),
       ),
     }
     const forgedRoot = grant(evil, CREATOR, 'admin', CREATOR, '2026-03-01', '', w.root.sortKey)
@@ -561,7 +566,7 @@ describe('checkGrants: successor claims (#161)', () => {
       periodDays: 30,
       adminGrantRef: w.root.sortKey,
       signature: b64(
-        sign(
+        compositeSign(
           w.creatorKey,
           SigningContext.SuccessorDesignation,
           successorDesignationPayload(GROUP, CREATOR, EVE, 30, dsk, w.root.sortKey),
@@ -577,7 +582,11 @@ describe('checkGrants: successor claims (#161)', () => {
       grantorGrantRef: w.root.sortKey,
       viaDesignation: dsk,
       signature: b64(
-        sign(eveKey, SigningContext.SuccessorClaim, successorClaimPayload(GROUP, EVE, dsk, csk)),
+        compositeSign(
+          eveKey,
+          SigningContext.SuccessorClaim,
+          successorClaimPayload(GROUP, EVE, dsk, csk),
+        ),
       ),
     }
     return { w, desig, claim }

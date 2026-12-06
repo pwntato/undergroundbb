@@ -35,11 +35,12 @@ import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
 import type { OwnKeyHistory } from '@/lib/crypto/own-history'
 import { evaluatePin, servedSigningKeySet, type PinRecord } from '@/lib/crypto/pin'
 import {
-  checkPostSignature,
   postTimeSuspect,
   sortKeyDay,
   type AuthorKeys,
+  type SignatureVerdict,
 } from '@/lib/crypto/post-check'
+import { checkSignaturesOrUnchecked, type SignatureCheck } from '@/lib/crypto/signature-check'
 import type { OpenedPost } from '@/lib/crypto/worker-protocol'
 import { isLiveKeysError } from './runListGroups'
 
@@ -70,6 +71,13 @@ export interface ListPostsDeps {
       readonly ciphertext: string
     }[]
   }) => Promise<readonly OpenedPost[]>
+  /**
+   * Checks a page's signatures (#407): the crypto worker's checkSignatures in
+   * the app, so composite verification stays off the main thread.
+   */
+  readonly checkSignatures: (
+    items: readonly SignatureCheck[],
+  ) => Promise<readonly SignatureVerdict[]>
   readonly getUserDetail: (userId: string) => Promise<UserDetail>
   readonly selfUserId: string
   /** The caller's own CURRENT signing public key (base64), from the worker. */
@@ -86,7 +94,10 @@ export interface ListPostsDeps {
 }
 
 /** What opening a set of served posts needs. */
-type OpenPostsDeps = Pick<ListPostsDeps, 'getChain' | 'openPosts' | 'selfUserId'>
+type OpenPostsDeps = Pick<
+  ListPostsDeps,
+  'getChain' | 'openPosts' | 'selfUserId' | 'checkSignatures'
+>
 
 /** What anchoring an author's keys needs; the thread reader (runLoadThread) shares it. */
 export type AuthorResolverDeps = Pick<
@@ -344,13 +355,42 @@ async function viewsOf(
     ),
   )
   const byAuthor = new Map(authors)
+  // One worker call for the page's signatures; an author whose keys were not
+  // read is unchecked without one.
+  const checked = live.filter((p) => byAuthor.get(p.authorUserId)!.kind !== 'unchecked')
+  const verdicts = await checkSignaturesOrUnchecked(
+    deps.checkSignatures,
+    checked.map((p): SignatureCheck => {
+      const author = byAuthor.get(p.authorUserId)!
+      return {
+        kind: 'post',
+        input: {
+          groupId,
+          authorUserId: p.authorUserId,
+          sortKey: p.sortKey,
+          generation: p.generation,
+          ciphertext: p.ciphertext,
+          signature: p.signature,
+          signedDay: p.signedDay,
+          author: author.kind === 'keys' ? author.keys : undefined,
+        },
+      }
+    }),
+  )
+  const verdictOf = new Map(checked.map((p, i) => [p, verdicts[i]!] as const))
   return {
     ok: true,
-    views: posts.map((p): PostEntry =>
-      p.deleted === true
-        ? { deleted: true, sortKey: p.sortKey, day: sortKeyDay(p.sortKey) ?? '' }
-        : viewOf(p, opened.get(p)!, byAuthor.get(p.authorUserId)!, groupId),
-    ),
+    views: posts.map((p): PostEntry => {
+      if (p.deleted === true) {
+        return { deleted: true, sortKey: p.sortKey, day: sortKeyDay(p.sortKey) ?? '' }
+      }
+      const author = byAuthor.get(p.authorUserId)!
+      const signature: PostSignature =
+        author.kind === 'unchecked'
+          ? { kind: 'unchecked', reason: author.reason }
+          : verdictOf.get(p)!
+      return viewOf(p, opened.get(p)!, author, signature)
+    }),
   }
 }
 
@@ -425,21 +465,13 @@ async function openAll(
   }
 }
 
-function viewOf(p: WireLivePost, o: OpenedPost, author: AuthorCheck, groupId: string): PostView {
+function viewOf(
+  p: WireLivePost,
+  o: OpenedPost,
+  author: AuthorCheck,
+  signature: PostSignature,
+): PostView {
   const day = sortKeyDay(p.sortKey) ?? ''
-  const signature: PostSignature =
-    author.kind === 'unchecked'
-      ? { kind: 'unchecked', reason: author.reason }
-      : checkPostSignature({
-          groupId,
-          authorUserId: p.authorUserId,
-          sortKey: p.sortKey,
-          generation: p.generation,
-          ciphertext: p.ciphertext,
-          signature: p.signature,
-          signedDay: p.signedDay,
-          author: author.keys,
-        })
   return {
     sortKey: p.sortKey,
     day,

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { makeKeyChange } from './own-history.testkit'
 import { atOnSignedDay, checkCommentSignature, commentTimeSuspect } from './comment-check'
 import { signedPayload } from './payload'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const AUTHOR = 'b0000000-0000-4000-8000-000000000002'
@@ -17,7 +18,7 @@ const k0 = testSigningKey()
 const k1 = testSigningKey()
 
 function signed(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{ context: SigningContext; path: string; day: string; generation: number }> = {},
 ) {
   const payload = signedPayload(
@@ -28,7 +29,7 @@ function signed(
     over.day ?? DAY,
     CIPHERTEXT,
   )
-  return b64(sign(key, over.context ?? SigningContext.Comment, payload))
+  return b64(compositeSign(key, over.context ?? SigningContext.Comment, payload))
 }
 
 const unrotated = { signingPublicKey: b64(k0.publicKey), keyChanges: [] }
@@ -68,6 +69,10 @@ describe('checkCommentSignature', () => {
     expect(check(sig, unrotated, { signedDay: '2026-10-21' })).toEqual({ kind: 'invalid' })
     expect(check(sig, unrotated, { generation: 1 })).toEqual({ kind: 'invalid' })
     expect(check(sig, unrotated, { authorUserId: GROUP })).toEqual({ kind: 'invalid' })
+  })
+
+  it('rejects a broken ML-DSA half under a valid Ed25519 half (#407)', () => {
+    expect(check(breakMLDSAHalf(signed(k0)))).toEqual({ kind: 'invalid' })
   })
 
   it('rejects a signature by someone else', () => {

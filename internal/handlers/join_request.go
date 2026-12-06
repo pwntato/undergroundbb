@@ -32,8 +32,8 @@ const (
 type createJoinRequestRequest struct {
 	// RequestID is a fresh UUID the requester picks; it is signed into the request.
 	RequestID string `json:"requestId"`
-	// Signature is crypto.Sign(requesterPriv, ContextJoinRequest, crypto.JoinRequestPayload(
-	// requestId, groupId, userId, ed25519Pub, wrappingPub)). The keys are NOT request fields: they are
+	// Signature is crypto.CompositeSign(requesterKey, ContextJoinRequest, crypto.JoinRequestPayload(
+	// requestId, groupId, userId, signingPub, wrappingPub)). The keys are NOT request fields: they are
 	// read from the caller's own PROFILE.
 	Signature string `json:"signature"`
 }
@@ -44,7 +44,7 @@ type createJoinRequestRequest struct {
 type joinRequestEntry struct {
 	UserID            string `json:"userId"`
 	RequestID         string `json:"requestId"`
-	Ed25519PublicKey  string `json:"ed25519PublicKey"`
+	SigningPublicKey  string `json:"signingPublicKey"`
 	WrappingPublicKey string `json:"wrappingPublicKey"`
 	Signature         string `json:"signature"`
 	// Day is the UTC day the request was made (YYYY-MM-DD), the finest the row records.
@@ -55,7 +55,7 @@ func joinRequestEntryOf(jr *models.JoinRequest) joinRequestEntry {
 	return joinRequestEntry{
 		UserID:            jr.RequesterUserID,
 		RequestID:         jr.RequestID,
-		Ed25519PublicKey:  encodeBase64(jr.Ed25519PublicKey),
+		SigningPublicKey:  encodeBase64(jr.SigningPublicKey),
 		WrappingPublicKey: encodeBase64(jr.WrappingPublicKey),
 		Signature:         encodeBase64(jr.Signature),
 		Day:               joinRequestDay(jr),
@@ -128,7 +128,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "requestId: must be a well-formed, lowercase UUIDv4")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -146,7 +146,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.JoinRequestPayload(req.RequestID, groupID, userID, requester.SigningPublicKey, requester.WrappingPublicKey)
-	if !crypto.VerifyRecord(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
+	if !crypto.CompositeVerify(requester.SigningPublicKey, crypto.ContextJoinRequest, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against the caller's current keys", "bad_signature")
 		return
 	}
@@ -155,7 +155,7 @@ func (h *Handler) createJoinRequest(w http.ResponseWriter, r *http.Request) {
 		GroupID:           groupID,
 		RequesterUserID:   userID,
 		RequestID:         req.RequestID,
-		Ed25519PublicKey:  requester.SigningPublicKey,
+		SigningPublicKey:  requester.SigningPublicKey,
 		WrappingPublicKey: requester.WrappingPublicKey,
 		Signature:         sig,
 		RequesterKeyEpoch: requester.KeyEpoch,
@@ -410,7 +410,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission: required", "admission_required")
 		return
 	}
-	admissionSig, err := decodeBase64Field(req.Admission.Signature, ed25519SignatureSize, maxSignatureLen)
+	admissionSig, err := decodeBase64Field(req.Admission.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "admission.signature: "+err.Error())
 		return
@@ -474,9 +474,9 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteInternalError(w, r, err, "could not approve join request")
 		return
 	}
-	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.Ed25519PublicKey, jr.WrappingPublicKey,
+	admissionPayload := crypto.AdmissionPayload(groupID, userID, requesterID, jr.SigningPublicKey, jr.WrappingPublicKey,
 		jr.RequestID, currentRef, req.Admission.Day, req.Generation)
-	if !crypto.VerifyRecord(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
+	if !crypto.CompositeVerify(approverUser.SigningPublicKey, crypto.ContextAdmission, admissionPayload, admissionSig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "admission.signature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}
@@ -494,7 +494,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusGone, "the requesting account no longer exists", "requester_deleted")
 		return
 	}
-	if !bytes.Equal(requester.WrappingPublicKey, jr.WrappingPublicKey) || !bytes.Equal(requester.SigningPublicKey, jr.Ed25519PublicKey) {
+	if !bytes.Equal(requester.WrappingPublicKey, jr.WrappingPublicKey) || !bytes.Equal(requester.SigningPublicKey, jr.SigningPublicKey) {
 		h.clearJoinRequest(r.Context(), groupID, requesterID, jr.RequestID)
 		WriteErrorWithCode(w, http.StatusConflict, "the requester's keys changed since they asked; they need to ask again", "requester_keys_changed")
 		return
@@ -513,7 +513,7 @@ func (h *Handler) approveJoinRequest(w http.ResponseWriter, r *http.Request) {
 		Admission: models.Admission{
 			InviterUserID:            userID,
 			InviteID:                 jr.RequestID,
-			InviteeEd25519PublicKey:  jr.Ed25519PublicKey,
+			InviteeSigningPublicKey:  jr.SigningPublicKey,
 			InviteeWrappingPublicKey: jr.WrappingPublicKey,
 			InviterGrantRef:          currentRef,
 			Day:                      req.Admission.Day,

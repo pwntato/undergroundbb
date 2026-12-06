@@ -1,7 +1,7 @@
 // Signed key pins -- issue #63, docs/DESIGN.md "Key pinning and verification".
 //
 // A pin is the pinning user's own signed record of the key set they saw for
-// another user: that user's current X-Wing wrapping key and every Ed25519
+// another user: that user's current X-Wing wrapping key and every composite
 // signing key they have held (current and superseded), as a SET. PIN# rows
 // live on the server, so the signature is the only thing that makes them
 // trustworthy: a pin that does not verify is not a pin.
@@ -33,8 +33,8 @@
 
 import { base64ToBytes } from './base64.js'
 import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
-import { SigningContext } from './ed25519.js'
-import { verifyRecord } from './halves.js'
+import { SigningContext } from './signing-context.js'
+import { compositeVerify } from './composite.js'
 import { lengthPrefixedConcat } from './payload.js'
 import { ownSignerAccepted, type OwnKeyHistory } from './own-history.js'
 
@@ -207,7 +207,7 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
     pin.keyEpoch,
     pin.signedDay,
   )
-  if (!verifyRecord(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
+  if (!compositeVerify(signer, SigningContext.Pin, payload, signature)) return 'bad-signature'
 
   // The server is serving keys older than ones this account already saw. No
   // legitimate flow produces that, and accepting it would re-pin the older

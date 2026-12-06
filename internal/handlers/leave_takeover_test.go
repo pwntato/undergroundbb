@@ -38,7 +38,7 @@ func leftRotating(t *testing.T) leftFixture {
 
 func takeOverBody(t *testing.T, f leftFixture, admin registeredUser, gen int64) takeOverRotationRequest {
 	t.Helper()
-	sig, err := crypto.Sign(admin.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(f.gid, admin.userID, f.carol.userID, gen))
+	sig, err := crypto.CompositeSign(admin.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(f.gid, admin.userID, f.carol.userID, gen))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,8 @@ func TestTakeOverEndpointMintsTheAdminsRotation(t *testing.T) {
 	bad.StartSignature = takeOverBody(t, f, f.bob, 1).StartSignature // signed by someone else
 	wrongGen := ok
 	wrongGen.Generation = 2 // the signature is for 1, so only the generation check can refuse it
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 	for name, tc := range map[string]struct {
 		cookie *http.Cookie
 		body   takeOverRotationRequest
@@ -68,6 +70,7 @@ func TestTakeOverEndpointMintsTheAdminsRotation(t *testing.T) {
 		"unauthenticated": {nil, ok, http.StatusUnauthorized, ""},
 		"member":          {f.daveCookie, ok, http.StatusForbidden, ""},
 		"bad signature":   {f.ownerCookie, bad, http.StatusBadRequest, "bad_signature"},
+		"ML-DSA broken":   {f.ownerCookie, brokenMLDSA, http.StatusBadRequest, "bad_signature"},
 		"wrong gen":       {f.ownerCookie, wrongGen, http.StatusBadRequest, ""},
 	} {
 		rec := doRotationCall(t, f.h, tc.cookie, http.MethodPost, f.gid, "takeover", tc.body)

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { wrapRecordPayload } from './group'
 import { makeKeyChange } from './own-history.testkit'
 import { checkWrapRecord, type WireWrapRecord } from './wrap-record'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ADMIN = 'b0000000-0000-4000-8000-000000000002'
@@ -16,7 +17,7 @@ const k0 = testSigningKey()
 const k1 = testSigningKey()
 
 function recordBy(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{
     wrapper: string
     member: string
@@ -43,7 +44,7 @@ function recordBy(
     wrapperUserId: wrapper,
     reason,
     day,
-    signature: b64(sign(key, SigningContext.WrapRecord, payload)),
+    signature: b64(compositeSign(key, SigningContext.WrapRecord, payload)),
   }
 }
 
@@ -93,6 +94,11 @@ describe('checkWrapRecord', () => {
   it('is invalid when signed for another member or another group', () => {
     expect(check(recordBy(k0, { member: ADMIN }))).toEqual({ kind: 'invalid' })
     expect(check(recordBy(k0, { group: MEMBER }))).toEqual({ kind: 'invalid' })
+  })
+
+  it('is invalid when the ML-DSA half is broken and the Ed25519 half is not (#407)', () => {
+    const r = recordBy(k0)
+    expect(check({ ...r, signature: breakMLDSAHalf(r.signature) })).toEqual({ kind: 'invalid' })
   })
 
   it('is invalid when signed by a key that is not the wrapper’s', () => {

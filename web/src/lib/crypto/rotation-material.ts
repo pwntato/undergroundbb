@@ -24,7 +24,7 @@ import {
   type WireWrapped,
 } from './credential-material.js'
 import { compositeSign, COMPOSITE_SEED_SIZE } from './composite.js'
-import * as ed25519 from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { encodeKeyBundle } from './keybundle.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest } from './key-rotation.js'
 import type { RecoveryMaterial } from './worker-protocol.js'
@@ -54,7 +54,7 @@ export function beginKeyRotation(keys: LiveKeys): {
   })
   return {
     pending,
-    newSigningPublicKey: bytesToBase64(pending.compositeKey.publicKey),
+    newSigningPublicKey: bytesToBase64(pending.signingKey.publicKey),
     newWrappingPublicKey: bytesToBase64(pending.wrappingKey.publicKey),
   }
 }
@@ -170,15 +170,11 @@ export async function signKeyRotation(
     rosterDigest(entries),
   )
   // Both signatures are composite (#406): the server checks both halves of each.
-  const oldSignature = compositeSign(keys.compositeKey, ed25519.SigningContext.KeyRotation, payload)
-  const newSignature = compositeSign(
-    pending.compositeKey,
-    ed25519.SigningContext.KeyRotation,
-    payload,
-  )
+  const oldSignature = compositeSign(keys.signingKey, SigningContext.KeyRotation, payload)
+  const newSignature = compositeSign(pending.signingKey, SigningContext.KeyRotation, payload)
 
   const bundle = encodeKeyBundle({
-    signingSeed: pending.compositeKey.seed,
+    signingSeed: pending.signingKey.seed,
     wrappingSeed: pending.wrappingKey.seed,
   })
   const credentials = await wrapNewCredentials(keys.userId, req.newPassword, bundle, onProgress)

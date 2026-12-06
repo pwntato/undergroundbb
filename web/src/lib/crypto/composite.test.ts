@@ -14,7 +14,7 @@ import {
   generateCompositeSigningKey,
   isValidCompositePublicKey,
 } from './composite.js'
-import { SigningContext, verify as legacyVerify } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { hexToBytes } from './hex.js'
 
 const enc = (s: string) => new TextEncoder().encode(s)
@@ -114,9 +114,9 @@ describe('composite signatures', () => {
     const k = generateCompositeSigningKey()
     const msg = enc('payload')
     const sig = compositeSign(k, SigningContext.Post, msg)
-    expect(legacyVerify(k.publicKey.slice(0, 32), SigningContext.Post, msg, sig.slice(0, 64))).toBe(
-      false,
-    )
+    // ctx || 0x00 || message: the form records were signed in before #407.
+    const legacy = new Uint8Array([...enc(SigningContext.Post), 0, ...msg])
+    expect(nobleEd25519.verify(sig.slice(0, 64), legacy, k.publicKey.slice(0, 32))).toBe(false)
   })
 
   it('refuses a seed of the wrong length', () => {

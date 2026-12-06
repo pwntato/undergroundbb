@@ -125,7 +125,7 @@ func (h *Handler) readmitMember(w http.ResponseWriter, r *http.Request) {
 	if !h.admissionGrantDaysOK(w, r, groupID, userID, currentRef, admissionDay, "day", "could not re-admit") {
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -148,7 +148,7 @@ func (h *Handler) readmitMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.AdmissionPayload(groupID, userID, subjectID, member.SigningPublicKey, member.WrappingPublicKey, req.InviteID, currentRef, req.Day, req.Generation)
-	if !crypto.VerifyRecord(signer.SigningPublicKey, crypto.ContextAdmission, payload, sig) {
+	if !crypto.CompositeVerify(signer.SigningPublicKey, crypto.ContextAdmission, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key and the member's current keys", "bad_signature")
 		return
 	}
@@ -156,7 +156,7 @@ func (h *Handler) readmitMember(w http.ResponseWriter, r *http.Request) {
 	err = h.db.ReadmitMember(r.Context(), db.ReadmitMemberInput{
 		GroupID:                  groupID,
 		SubjectUserID:            subjectID,
-		SubjectEd25519:           member.SigningPublicKey,
+		SubjectSigningPublicKey:  member.SigningPublicKey,
 		SubjectWrappingPublicKey: member.WrappingPublicKey,
 		CallerUserID:             userID,
 		CallerGeneration:         caller.Generation,

@@ -35,7 +35,7 @@ func testDesignationSortKey(t *testing.T, adminUUID string, day time.Time) strin
 func signedDesignation(t *testing.T, admin registeredUser, groupID, successorID string, periodDays int, adminRef string) putDesignationRequest {
 	t.Helper()
 	sk := testDesignationSortKey(t, admin.userID, time.Now())
-	sig, err := crypto.Sign(admin.signPriv, crypto.ContextSuccessorDesignation,
+	sig, err := crypto.CompositeSign(admin.signKey, crypto.ContextSuccessorDesignation,
 		crypto.SuccessorDesignationPayload(groupID, admin.userID, successorID, periodDays, sk, adminRef))
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestPutDesignationRejections(t *testing.T) {
 			req := signedDesignation(t, owner, gid, bob.userID, 90, ref)
 			tc.mutate(&req)
 			if tc.name != "malformed signature" {
-				sig, err := crypto.Sign(owner.signPriv, crypto.ContextSuccessorDesignation,
+				sig, err := crypto.CompositeSign(owner.signKey, crypto.ContextSuccessorDesignation,
 					crypto.SuccessorDesignationPayload(gid, owner.userID, req.SuccessorUserID, req.PeriodDays, req.DesignationSortKey, req.AdminGrantRef))
 				if err != nil {
 					t.Fatal(err)
@@ -189,11 +189,18 @@ func TestPutDesignationRejections(t *testing.T) {
 			t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 		}
 	})
+	t.Run("ML-DSA half broken", func(t *testing.T) {
+		req := signedDesignation(t, owner, gid, bob.userID, 90, ref)
+		req.Signature = breakMLDSAHalf(t, req.Signature)
+		if rec := doPutDesignation(t, h, ownerCookie, gid, req); rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+		}
+	})
 	t.Run("signed by someone else", func(t *testing.T) {
 		req := signedDesignation(t, bob, gid, bob.userID, 90, ref)
 		req.SuccessorUserID = bob.userID
 		req.DesignationSortKey = testDesignationSortKey(t, owner.userID, time.Now())
-		sig, _ := crypto.Sign(bob.signPriv, crypto.ContextSuccessorDesignation,
+		sig, _ := crypto.CompositeSign(bob.signKey, crypto.ContextSuccessorDesignation,
 			crypto.SuccessorDesignationPayload(gid, owner.userID, bob.userID, 90, req.DesignationSortKey, ref))
 		req.Signature = base64.StdEncoding.EncodeToString(sig)
 		if rec := doPutDesignation(t, h, ownerCookie, gid, req); rec.Code != http.StatusBadRequest {
@@ -202,7 +209,7 @@ func TestPutDesignationRejections(t *testing.T) {
 	})
 	t.Run("signed under the role-grant context", func(t *testing.T) {
 		req := signedDesignation(t, owner, gid, bob.userID, 90, ref)
-		sig, _ := crypto.Sign(owner.signPriv, crypto.ContextRoleGrant,
+		sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextRoleGrant,
 			crypto.SuccessorDesignationPayload(gid, owner.userID, bob.userID, 90, req.DesignationSortKey, ref))
 		req.Signature = base64.StdEncoding.EncodeToString(sig)
 		if rec := doPutDesignation(t, h, ownerCookie, gid, req); rec.Code != http.StatusBadRequest {
@@ -294,7 +301,7 @@ func TestListDesignations(t *testing.T) {
 		if i == 2 {
 			succ = ""
 		}
-		sig, _ := crypto.Sign(owner.signPriv, crypto.ContextSuccessorDesignation,
+		sig, _ := crypto.CompositeSign(owner.signKey, crypto.ContextSuccessorDesignation,
 			crypto.SuccessorDesignationPayload(gid, owner.userID, succ, 60, sk, ref))
 		if day < 0 {
 			if err := c.PutDesignation(context.Background(), db.PutDesignationInput{

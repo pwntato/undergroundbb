@@ -28,7 +28,7 @@ import {
   COMPOSITE_SIGNATURE_SIZE,
   compositeVerify,
 } from './composite.js'
-import { SigningContext } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
 import { keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
 

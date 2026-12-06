@@ -36,7 +36,7 @@ func requesterOf(t *testing.T, c *Client) RegisterInput {
 func createReq(c *Client, gid string, user RegisterInput, requestID string) error {
 	return c.CreateJoinRequest(context.Background(), CreateJoinRequestInput{
 		GroupID: gid, RequesterUserID: user.UserID, RequestID: requestID,
-		Ed25519PublicKey: user.SigningPublicKey, WrappingPublicKey: user.WrappingPublicKey,
+		SigningPublicKey: user.SigningPublicKey, WrappingPublicKey: user.WrappingPublicKey,
 		Signature: make([]byte, 64), RequesterKeyEpoch: 0,
 	})
 }
@@ -66,7 +66,7 @@ func TestCreateJoinRequestChecksGroupMembershipAndAccount(t *testing.T) {
 	stale := user
 	err := c.CreateJoinRequest(ctx, CreateJoinRequestInput{
 		GroupID: gid2, RequesterUserID: stale.UserID, RequestID: newUserID(t),
-		Ed25519PublicKey: stale.SigningPublicKey, WrappingPublicKey: stale.WrappingPublicKey,
+		SigningPublicKey: stale.SigningPublicKey, WrappingPublicKey: stale.WrappingPublicKey,
 		Signature: make([]byte, 64), RequesterKeyEpoch: 7,
 	})
 	if !errors.Is(err, ErrWrapEpochStale) {
@@ -317,7 +317,7 @@ func putManyDenied(t *testing.T, c *Client, gid string, n int) {
 			"GSI1PK": s("USER#" + uid), "GSI1SK": s("REQ#2026-11-07#" + uid),
 			"TTL": &types.AttributeValueMemberN{Value: ttl}, "RequestID": s(uid), "GroupID": s(gid),
 			"RequesterUserID": s(uid), "Status": s(models.JoinRequestDenied),
-			"Ed25519PublicKey":  &types.AttributeValueMemberB{Value: make([]byte, 32)},
+			"SigningPublicKey":  &types.AttributeValueMemberB{Value: make([]byte, 32)},
 			"WrappingPublicKey": &types.AttributeValueMemberB{Value: make([]byte, 32)},
 			"Signature":         &types.AttributeValueMemberB{Value: make([]byte, 64)},
 		}}})
@@ -577,7 +577,7 @@ func TestApproveJoinRequestRecordsTheRequestersKeyEpoch(t *testing.T) {
 	id := newUserID(t)
 	if err := c.CreateJoinRequest(ctx, CreateJoinRequestInput{
 		GroupID: gid, RequesterUserID: user.UserID, RequestID: id,
-		Ed25519PublicKey: user.SigningPublicKey, WrappingPublicKey: user.WrappingPublicKey,
+		SigningPublicKey: user.SigningPublicKey, WrappingPublicKey: user.WrappingPublicKey,
 		Signature: make([]byte, 64), RequesterKeyEpoch: 2,
 	}); err != nil {
 		t.Fatal(err)

@@ -17,8 +17,8 @@ import type {
 } from '@/lib/api/invites'
 import { base64ToBytes } from '@/lib/crypto/base64'
 import { InviteMACError } from '@/lib/crypto/credential-material'
-import * as ed25519 from '@/lib/crypto/ed25519'
-import { verifyRecord } from '@/lib/crypto/halves'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeVerify } from '@/lib/crypto/composite'
 import { inviteAcceptancePayload } from '@/lib/crypto/invite'
 import type { CompleteInviteResult } from '@/lib/crypto/worker-protocol'
 
@@ -62,7 +62,7 @@ export interface CompleteInvitesDeps {
     }
     readonly ownGeneration: number
     readonly invitedUserId: string
-    readonly invitedEd25519PublicKey: string
+    readonly invitedSigningPublicKey: string
     readonly invitedWrappingPublicKey: string
     readonly inviteMAC: string
     readonly inviterGrantRef: string
@@ -146,12 +146,12 @@ async function completeOne(
     // completed.
     const payload = inviteAcceptancePayload(
       invite.inviteId,
-      base64ToBytes(invite.invitedEd25519PublicKey),
+      base64ToBytes(invite.invitedSigningPublicKey),
       base64ToBytes(invite.invitedWrappingPublicKey),
     )
-    const verified = verifyRecord(
-      base64ToBytes(invite.invitedEd25519PublicKey),
-      ed25519.SigningContext.Invite,
+    const verified = compositeVerify(
+      base64ToBytes(invite.invitedSigningPublicKey),
+      SigningContext.Invite,
       payload,
       base64ToBytes(invite.acceptanceSignature),
     )
@@ -181,7 +181,7 @@ async function completeOne(
       ownWrappedGroupKey: membership.wrappedGroupKey,
       ownGeneration: membership.generation,
       invitedUserId: invite.invitedUserId,
-      invitedEd25519PublicKey: invite.invitedEd25519PublicKey,
+      invitedSigningPublicKey: invite.invitedSigningPublicKey,
       invitedWrappingPublicKey: invite.invitedWrappingPublicKey,
       inviteMAC: invite.inviteMAC,
       inviterGrantRef: membership.grantSortKey,

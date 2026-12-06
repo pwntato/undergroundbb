@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64'
-import { SigningContext, sign, type SigningKey } from './ed25519'
+import { SigningContext } from './signing-context'
+import { type CompositeSigningKey, compositeSign } from './composite'
 import { makeKeyChange } from './own-history.testkit'
 import { signedPayload } from './payload'
 import {
@@ -11,7 +12,7 @@ import {
   postTimeSuspect,
   sortKeyDay,
 } from './post-check'
-import { testSigningKey } from './identity.testkit.js'
+import { breakMLDSAHalf, testSigningKey } from './identity.testkit.js'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const AUTHOR = 'b0000000-0000-4000-8000-000000000002'
@@ -24,7 +25,7 @@ const k1 = testSigningKey()
 const CIPHERTEXT = new Uint8Array(60).fill(7)
 
 function postBy(
-  key: SigningKey,
+  key: CompositeSigningKey,
   over: Partial<{
     author: string
     group: string
@@ -49,7 +50,7 @@ function postBy(
     sortKey,
     generation: over.generation ?? 0,
     ciphertext: b64(ciphertext),
-    signature: b64(sign(key, SigningContext.Post, signed)),
+    signature: b64(compositeSign(key, SigningContext.Post, signed)),
   }
 }
 
@@ -87,6 +88,13 @@ describe('checkPostSignature', () => {
     })
     expect(check(postBy(k0), unrotated, { groupId: AUTHOR })).toEqual({ kind: 'invalid' })
     expect(check(postBy(k0), unrotated, { authorUserId: GROUP })).toEqual({ kind: 'invalid' })
+  })
+
+  it('is invalid when the ML-DSA half is broken and the Ed25519 half is not (#407)', () => {
+    const post = postBy(k0)
+    expect(check({ ...post, signature: breakMLDSAHalf(post.signature) })).toEqual({
+      kind: 'invalid',
+    })
   })
 
   it('is invalid when signed by a key that is not the author’s', () => {
@@ -189,13 +197,13 @@ describe('groupOfPostId', () => {
 })
 
 /** A post signed over `day` rather than the sort key's day, as an edit is (#45). */
-function editedBy(key: SigningKey, day: string) {
+function editedBy(key: CompositeSigningKey, day: string) {
   const signed = signedPayload(AUTHOR, GROUP, SORT_KEY, 0, day, CIPHERTEXT)
   return {
     sortKey: SORT_KEY,
     generation: 0,
     ciphertext: b64(CIPHERTEXT),
-    signature: b64(sign(key, SigningContext.Post, signed)),
+    signature: b64(compositeSign(key, SigningContext.Post, signed)),
   }
 }
 
@@ -274,7 +282,7 @@ describe('checkPostSignature on an edited post (signedDay, #45)', () => {
       sortKey,
       generation: 0,
       ciphertext: b64(CIPHERTEXT),
-      signature: b64(sign(k0, SigningContext.Post, signed)),
+      signature: b64(compositeSign(k0, SigningContext.Post, signed)),
     }
     expect(
       checkPostSignature({ groupId: GROUP, authorUserId: AUTHOR, ...post, signedDay, author }),
@@ -288,7 +296,7 @@ describe('checkPostSignature on an edited post (signedDay, #45)', () => {
         sortKey,
         generation: 0,
         ciphertext: b64(CIPHERTEXT),
-        signature: b64(sign(k1, SigningContext.Post, same)),
+        signature: b64(compositeSign(k1, SigningContext.Post, same)),
         signedDay: '2026-10-30',
         author,
       }),

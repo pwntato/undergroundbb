@@ -1,12 +1,13 @@
 // Adversarial tests for verifyAdmission (#178). Fixtures are signed with real
-// Ed25519 keys through the same payload functions the app uses, over a real
+// composite signing keys through the same payload functions the app uses, over a real
 // verified grant chain, so a rejection is the verifier's decision and not a
 // malformed fixture. Each test names the rule it pins.
 
 import { describe, expect, it } from 'vitest'
 import { verifyAdmission, type AdmissionRecord } from './admission.js'
 import { bytesToBase64 } from './base64.js'
-import { SigningContext, sign } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
+import { compositeSign } from './composite.js'
 import {
   verifyGrantChain,
   type GrantAnchor,
@@ -18,6 +19,7 @@ import { buildOwnKeyHistory, type OwnKeyHistory } from './own-history.js'
 import { makeKeyChange, wrapForEpoch } from './own-history.testkit.js'
 import { admissionPayload, roleGrantPayload, trustAnchorPayload } from './group.js'
 import {
+  breakMLDSAHalf,
   fixedWrappingPublicKey,
   testSigningKey,
   type TestSigningKey as SigningKey,
@@ -44,7 +46,7 @@ function grant(
   ref: string,
   sortKey: string = sk(subject, day),
 ): GrantRecord {
-  const sig = sign(
+  const sig = compositeSign(
     key,
     SigningContext.RoleGrant,
     roleGrantPayload(GROUP, subject, role, sortKey, ref),
@@ -82,7 +84,7 @@ function world(extra: (w: Omit<World, 'chain'>) => GrantRecord[] = () => []): Wo
     creatorUserId: CREATOR,
     creatorSigningPublicKey: b64(creatorKey.publicKey),
     trustAnchorSignature: b64(
-      sign(
+      compositeSign(
         creatorKey,
         SigningContext.TrustAnchor,
         trustAnchorPayload(CREATOR, creatorKey.publicKey, GROUP),
@@ -152,12 +154,12 @@ function admission(w: World, o: Admit = {}): AdmissionRecord {
     inviteeUserId: MEMBER,
     inviterUserId: inviter,
     inviteId,
-    inviteeEd25519PublicKey: b64(ed),
+    inviteeSigningPublicKey: b64(ed),
     inviteeWrappingPublicKey: b64(x),
     inviterGrantRef: ref,
     day,
     generation: o.generation ?? 0,
-    signature: b64(sign(key, SigningContext.Admission, payload)),
+    signature: b64(compositeSign(key, SigningContext.Admission, payload)),
   }
 }
 
@@ -287,7 +289,7 @@ describe('verifyAdmission: the record must be about this member', () => {
     rejected(check(w, record), /signing key/)
     // Keys swapped in after signing: served keys match, the signature does not.
     const tampered = { ...admission(w, { signedKeys: { ed: testSigningKey().publicKey } }) }
-    const forged: AdmissionRecord = { ...tampered, inviteeEd25519PublicKey: b64(w.memberSigning) }
+    const forged: AdmissionRecord = { ...tampered, inviteeSigningPublicKey: b64(w.memberSigning) }
     rejected(check(w, forged), /signature/)
   })
 
@@ -312,7 +314,7 @@ describe('verifyAdmission: the record must be about this member', () => {
   })
 
   it.each([
-    ['inviteeEd25519PublicKey', 'AAAA'],
+    ['inviteeSigningPublicKey', 'AAAA'],
     ['inviteeWrappingPublicKey', '!!!'],
     ['signature', ''],
     ['day', '2026-13-40'],
@@ -324,6 +326,12 @@ describe('verifyAdmission: the record must be about this member', () => {
 })
 
 describe('verifyAdmission: the inviter must have held the role, and the signature must be theirs', () => {
+  it('rejects a broken ML-DSA half under a valid Ed25519 half (#407)', () => {
+    const w = world()
+    const good = admission(w)
+    rejected(check(w, { ...good, signature: breakMLDSAHalf(good.signature) }), /signature/)
+  })
+
   it('rejects a signature by someone other than the named inviter', () => {
     const w = world()
     rejected(check(w, admission(w, { inviterKey: testSigningKey() })), /signature/)

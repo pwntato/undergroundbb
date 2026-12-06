@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/auth'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { sign, SigningContext } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { makeKeyChange } from '@/lib/crypto/own-history.testkit'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
@@ -40,7 +41,7 @@ function pinOf(
     signingPublicKeys: [b64(key.publicKey)],
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64(me.publicKey),
-    signature: b64(sign(signer, SigningContext.Pin, payload)),
+    signature: b64(compositeSign(signer, SigningContext.Pin, payload)),
     keyEpoch,
     signedDay: '2026-10-01',
   }
@@ -59,7 +60,7 @@ function recordBy(wrapper: string, key: typeof k0, reason: 'self' | 'approval') 
     wrapperUserId: wrapper,
     reason,
     day,
-    signature: b64(sign(key, SigningContext.WrapRecord, payload)),
+    signature: b64(compositeSign(key, SigningContext.WrapRecord, payload)),
   }
 }
 
@@ -289,7 +290,7 @@ describe('who wrapped their entry (#280)', () => {
       signingPublicKeys: [b64(key.publicKey)],
       wrappingPublicKey: b64(WRAP_OLD),
       pinnerSigningPublicKey: b64(me.publicKey),
-      signature: b64(sign(me, SigningContext.Pin, payload)),
+      signature: b64(compositeSign(me, SigningContext.Pin, payload)),
       keyEpoch: 0,
       signedDay: '2026-10-01',
     }

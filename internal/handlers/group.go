@@ -34,13 +34,6 @@ const (
 // maxCiphertextLen in register.go.
 const maxGroupCiphertextLen = 4096
 
-// maxSignatureLen bounds an Ed25519 signature field. Ed25519 signatures are
-// exactly 64 bytes; a wantLen check below already enforces that exactly, so
-// this constant exists only to satisfy decodeBase64Field's signature the
-// same way maxVerifierLen does for a field that's already exact-length
-// checked.
-const maxSignatureLen = 64
-
 // grantDaySkewTolerance bounds how far a client-chosen RootGrantSortKey's
 // day may drift from the server's own UTC clock, in either direction --
 // generous enough to absorb ordinary client/server clock drift and request
@@ -113,7 +106,7 @@ type createGroupRequest struct {
 	// third field alongside nonce/ciphertext.
 	GroupKeyWrapped wrappedKey `json:"groupKeyWrapped"`
 
-	// TrustAnchorSignature is crypto.Sign(creatorPriv, ContextTrustAnchor,
+	// TrustAnchorSignature is crypto.CompositeSign(creatorKey, ContextTrustAnchor,
 	// crypto.TrustAnchorPayload(creatorUUID, creatorSigningPublicKey, gid)) --
 	// see createGroup's own doc comment for how gid is chosen and
 	// creatorSigningPublicKey is sourced before this signature can be
@@ -128,7 +121,7 @@ type createGroupRequest struct {
 	// tolerance of now -- see createGroup's own validation below -- rather
 	// than trusting it outright.
 	RootGrantSortKey string `json:"rootGrantSortKey"`
-	// RootGrantSignature is crypto.Sign(creatorPriv, ContextRoleGrant,
+	// RootGrantSignature is crypto.CompositeSign(creatorKey, ContextRoleGrant,
 	// crypto.RoleGrantPayload(gid, creatorUUID, "admin", rootGrantSortKey, "")).
 	RootGrantSignature string `json:"rootGrantSignature"`
 
@@ -250,12 +243,12 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	trustAnchorSig, err := decodeBase64Field(req.TrustAnchorSignature, ed25519SignatureSize, maxSignatureLen)
+	trustAnchorSig, err := decodeBase64Field(req.TrustAnchorSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "trustAnchorSignature: "+err.Error())
 		return
 	}
-	rootGrantSig, err := decodeBase64Field(req.RootGrantSignature, ed25519SignatureSize, maxSignatureLen)
+	rootGrantSig, err := decodeBase64Field(req.RootGrantSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "rootGrantSignature: "+err.Error())
 		return
@@ -278,7 +271,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	groupID := req.GroupID
 
 	anchorPayload := crypto.TrustAnchorPayload(userID, creator.SigningPublicKey, groupID)
-	if !crypto.VerifyRecord(creator.SigningPublicKey, crypto.ContextTrustAnchor, anchorPayload, trustAnchorSig) {
+	if !crypto.CompositeVerify(creator.SigningPublicKey, crypto.ContextTrustAnchor, anchorPayload, trustAnchorSig) {
 		WriteError(w, http.StatusBadRequest, "trustAnchorSignature: does not verify against the caller's current signing key")
 		return
 	}
@@ -306,7 +299,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	// caller-supplied value, since the caller cannot reference a grant that
 	// does not yet exist.
 	grantPayload := crypto.RoleGrantPayload(groupID, userID, models.RoleAdmin, rootGrantSortKey, "")
-	if !crypto.VerifyRecord(creator.SigningPublicKey, crypto.ContextRoleGrant, grantPayload, rootGrantSig) {
+	if !crypto.CompositeVerify(creator.SigningPublicKey, crypto.ContextRoleGrant, grantPayload, rootGrantSig) {
 		WriteError(w, http.StatusBadRequest, "rootGrantSignature: does not verify against the caller's current signing key")
 		return
 	}
@@ -399,13 +392,13 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ed25519SignatureSize is Ed25519's fixed signature width -- named here
-// rather than left as a bare 64, since crypto/ed25519 has no exported
-// constant this package already imports under a shorter name.
-const ed25519SignatureSize = 64
+// compositeSignatureB64Len is a composite signature's length in base64 (4500
+// bytes, #407): the room a request body needs for each signature it carries.
+// The post and comment caps add it to their ciphertext-derived limit.
+const compositeSignatureB64Len = (crypto.CompositeSignatureSize + 2) / 3 * 4
 
 // inviteMACSize is HMAC-SHA256's fixed output width -- crypto.ComputeInviteMAC's
-// return length, named for the same reason ed25519SignatureSize is.
+// return length, named rather than left as a bare 32.
 const inviteMACSize = 32
 
 // wrappedGroupKeyCiphertextSize is the exact byte width of a hybrid-wrapped

@@ -42,12 +42,12 @@ type User struct {
 	// by this field.
 	Username string `dynamodbav:"Username"`
 
-	// SigningPublicKey is the user's current Ed25519 public key, raw bytes.
+	// SigningPublicKey is the user's current composite signing public key, raw bytes.
 	SigningPublicKey []byte `dynamodbav:"SigningPublicKey"`
 	// WrappingPublicKey is the user's current X-Wing public key, raw bytes.
 	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
 
-	// SupersededSigningKeys holds prior Ed25519 public keys with the interval
+	// SupersededSigningKeys holds prior composite signing public keys with the interval
 	// each was current for, so a signature written before a rotation can
 	// still be verified. Empty until #62 (key rotation) exists.
 	SupersededSigningKeys []SupersededKey `dynamodbav:"SupersededSigningKeys,omitempty"`
@@ -87,7 +87,7 @@ type User struct {
 	// credential re-wrap." Registration sets it to 1.
 	CredentialVersion int64 `dynamodbav:"CredentialVersion"`
 
-	// FailedVerifyCount counts failed Ed25519 signature verifications at
+	// FailedVerifyCount counts failed composite signature verifications at
 	// login step 4 -- NOT wrong passwords, which fail inside the browser at
 	// step 3 and never reach the server. See docs/DESIGN.md, "This means the
 	// server cannot count wrong passwords." Incremented on a failed step 4,
@@ -153,7 +153,7 @@ func HasTestUsernamePrefix(username string) bool {
 	return strings.HasPrefix(strings.ToLower(username), TestUsernamePrefix)
 }
 
-// SupersededKey is a prior Ed25519 public key and the interval it was
+// SupersededKey is a prior composite signing public key and the interval it was
 // current for, retained so a signature written before a rotation can still
 // be verified against the key that was live when it was made.
 type SupersededKey struct {
@@ -352,7 +352,7 @@ type Group struct {
 	// its own join conditioned on JoinSeq being unchanged, so two joins that
 	// both saw room for one more cannot both succeed. Absent means 0.
 	JoinSeq int64 `dynamodbav:"JoinSeq,omitempty"`
-	// TrustAnchorSignature is the creator's Ed25519 signature (under
+	// TrustAnchorSignature is the creator's composite signature (under
 	// crypto.ContextTrustAnchor) over CreatorUserID + CreatorSigningPublicKey
 	// + the group id -- see DESIGN.md, "The anchor is signed by the creator
 	// at group creation." Without this, an unsigned anchor field would only
@@ -474,7 +474,7 @@ type DMRequest struct {
 	SenderUserID               string     `dynamodbav:"SenderUserID"`
 	RecipientUserID            string     `dynamodbav:"RecipientUserID"`
 	RequestID                  string     `dynamodbav:"RequestID"`
-	RecipientEd25519           []byte     `dynamodbav:"RecipientEd25519"`
+	RecipientSigningPublicKey  []byte     `dynamodbav:"RecipientSigningPublicKey"`
 	RecipientWrappingPublicKey []byte     `dynamodbav:"RecipientWrappingPublicKey"`
 	RecipientKeyEpoch          uint64     `dynamodbav:"RecipientKeyEpoch"`
 	WrappedGroupKey            WrappedKey `dynamodbav:"WrappedGroupKey"`
@@ -605,7 +605,7 @@ type RoleGrant struct {
 	// the designation against. Empty on every other grant.
 	ViaDesignation string `dynamodbav:"ViaDesignation,omitempty"`
 
-	// Signature is the grantor's Ed25519 signature (under
+	// Signature is the grantor's composite signature (under
 	// crypto.ContextRoleGrant) over the grant's content -- group id, subject
 	// uuid, granted role, and (for a non-root grant) a pointer to the
 	// grantor's own current grant, so a chain walk can verify each link was
@@ -658,7 +658,7 @@ type Invite struct {
 
 	InviterUserID           string `dynamodbav:"InviterUserID"`
 	InviterSigningPublicKey []byte `dynamodbav:"InviterSigningPublicKey"`
-	// CreationSignature is the inviter's Ed25519 signature (crypto.Sign
+	// CreationSignature is the inviter's composite signature (crypto.CompositeSign
 	// under crypto.ContextInvite, over crypto.InviteCreationPayload) proving
 	// InviterUserID actually holds InviterSigningPublicKey's private half at
 	// the moment this invite was created. Stored so GET /api/invites/:id can
@@ -687,14 +687,14 @@ type Invite struct {
 	// bearer token bound to exactly one accepter rather than a permissive
 	// multi-use join link (a different object this schema does not have).
 	InvitedUserID string `dynamodbav:"InvitedUserID,omitempty"`
-	// InvitedEd25519PublicKey and InvitedWrappingPublicKey are the keys the
+	// InvitedSigningPublicKey and InvitedWrappingPublicKey are the keys the
 	// invitee signed in AcceptanceSignature -- what step 3 wraps the group
 	// key to, never a key the server could otherwise offer unilaterally.
-	InvitedEd25519PublicKey  []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
+	InvitedSigningPublicKey  []byte `dynamodbav:"InvitedSigningPublicKey,omitempty"`
 	InvitedWrappingPublicKey []byte `dynamodbav:"InvitedWrappingPublicKey,omitempty"`
-	// AcceptanceSignature is the invitee's Ed25519 signature (crypto.Sign
+	// AcceptanceSignature is the invitee's composite signature (crypto.CompositeSign
 	// under crypto.ContextInvite, over crypto.InviteAcceptancePayload) over
-	// {invite_id, ed25519_pub, wrapping_pub} -- what step 3 verifies before
+	// {invite_id, signing_pub, wrapping_pub} -- what step 3 verifies before
 	// ever wrapping the group key to the keys named above. Stored (rather
 	// than only checked once at accept time and discarded) so step 3's
 	// completion query can re-verify it independently, the same
@@ -729,7 +729,7 @@ type Invite struct {
 // is only ever read by its own owner's direct Query on PK, matching
 // docs/DESIGN.md's schema table ("blank GSI1PK/GSI1SK").
 //
-// Duplicates GroupID, InvitedUserID, InvitedEd25519PublicKey,
+// Duplicates GroupID, InvitedUserID, InvitedSigningPublicKey,
 // InvitedWrappingPublicKey and AcceptanceSignature off the INVITE# row rather
 // than requiring a second read to fetch them -- step 3's completion query
 // already has to read this row to discover the invite exists at all, and
@@ -752,12 +752,12 @@ type SentInvite struct {
 	// parsing.
 	InviteID string `dynamodbav:"InviteID"`
 
-	// InvitedUserID, InvitedEd25519PublicKey, InvitedWrappingPublicKey and
+	// InvitedUserID, InvitedSigningPublicKey, InvitedWrappingPublicKey and
 	// AcceptanceSignature are empty/nil until acceptance, then set together
 	// in the same TransactWriteItems that sets INVITE#<iid>'s own copies --
 	// see db.AcceptInvite.
 	InvitedUserID            string `dynamodbav:"InvitedUserID,omitempty"`
-	InvitedEd25519PublicKey  []byte `dynamodbav:"InvitedEd25519PublicKey,omitempty"`
+	InvitedSigningPublicKey  []byte `dynamodbav:"InvitedSigningPublicKey,omitempty"`
 	InvitedWrappingPublicKey []byte `dynamodbav:"InvitedWrappingPublicKey,omitempty"`
 	AcceptanceSignature      []byte `dynamodbav:"AcceptanceSignature,omitempty"`
 	// InviteMAC duplicates Invite.InviteMAC -- see that field's own doc
@@ -797,7 +797,7 @@ func (s SentInvite) EffectiveCompletionDeadline() int64 {
 type Pin struct {
 	Record
 
-	// SigningPublicKeys is the pinned user's Ed25519 key set as the pinner saw
+	// SigningPublicKeys is the pinned user's composite signing key set as the pinner saw
 	// it: current and superseded, as a set (order is not significant).
 	SigningPublicKeys [][]byte `dynamodbav:"SigningPublicKeys"`
 	// WrappingPublicKey is the pinned user's current X-Wing key.
@@ -888,7 +888,7 @@ type Rotation struct {
 	// StartedBy is the admin whose browser minted the new key and holds it.
 	StartedBy string `dynamodbav:"StartedBy"`
 	// RemovedUserID is the member whose removal started this rotation, and
-	// StartSignature is StartedBy's Ed25519 signature over
+	// StartSignature is StartedBy's composite signature over
 	// crypto.RotationStartPayload naming them (#178). A resuming admin
 	// excludes RemovedUserID from the re-wrap without trusting the member
 	// list the server serves. Both are absent on a marker written before
@@ -920,7 +920,7 @@ type Admission struct {
 	InviteeUserID            string `dynamodbav:"InviteeUserID"`
 	InviterUserID            string `dynamodbav:"InviterUserID"`
 	InviteID                 string `dynamodbav:"InviteID"`
-	InviteeEd25519PublicKey  []byte `dynamodbav:"InviteeEd25519PublicKey"`
+	InviteeSigningPublicKey  []byte `dynamodbav:"InviteeSigningPublicKey"`
 	InviteeWrappingPublicKey []byte `dynamodbav:"InviteeWrappingPublicKey"`
 	// InviterGrantRef is the sort key of the inviter's own current grant when
 	// they signed.
@@ -970,7 +970,7 @@ type JoinRequest struct {
 	RequesterUserID string `dynamodbav:"RequesterUserID"`
 	// Status is JoinRequestPending or JoinRequestDenied.
 	Status            string `dynamodbav:"Status"`
-	Ed25519PublicKey  []byte `dynamodbav:"Ed25519PublicKey"`
+	SigningPublicKey  []byte `dynamodbav:"SigningPublicKey"`
 	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
 	Signature         []byte `dynamodbav:"Signature"`
 }
@@ -995,7 +995,7 @@ type SuccessorDesignation struct {
 	// AdminGrantRef is the sort key of the admin's own current grant when this
 	// was signed -- an input to crypto.SuccessorDesignationPayload.
 	AdminGrantRef string `dynamodbav:"AdminGrantRef"`
-	// Signature is the admin's Ed25519 signature under
+	// Signature is the admin's composite signature under
 	// crypto.ContextSuccessorDesignation.
 	Signature []byte `dynamodbav:"Signature"`
 }

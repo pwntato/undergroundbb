@@ -348,7 +348,7 @@ func (h *Handler) selfRekey(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "wrappedKey: "+err.Error())
 		return
 	}
-	sig, err := decodeBase64Field(req.StartSignature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.StartSignature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteErrorWithCode(w, http.StatusBadRequest, "startSignature: "+err.Error(), "bad_signature")
 		return
@@ -362,7 +362,7 @@ func (h *Handler) selfRekey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.RotationRekeyPayload(groupID, userID, userID, req.Generation, crypto.RekeyReasonSelf)
-	if !crypto.VerifyRecord(self.SigningPublicKey, crypto.ContextRotationRekey, payload, sig) {
+	if !crypto.CompositeVerify(self.SigningPublicKey, crypto.ContextRotationRekey, payload, sig) {
 		WriteErrorWithCode(w, http.StatusBadRequest, "startSignature: does not verify against the caller's current signing key", "bad_signature")
 		return
 	}

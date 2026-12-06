@@ -48,7 +48,7 @@ func InviteCreationPayload(inviteID, groupID string, inviterPublicKey []byte, ex
 // InviteAcceptancePayload builds the canonical byte string the invitee signs
 // at step 2 of the invite handshake -- see docs/DESIGN.md, "Invites -- the
 // signed handshake": "Verifies the inviter's signature, then signs
-// {invite_id, ed25519_pub, wrapping_pub} with their own key." Binding the
+// {invite_id, signing_pub, wrapping_pub} with their own key." Binding the
 // invite id is what ties this acceptance to one specific invite rather than
 // any invite the same invitee might sign for; binding both of the invitee's
 // own current public keys is what step 3 (the inviter's client) verifies
@@ -61,10 +61,10 @@ func InviteCreationPayload(inviteID, groupID string, inviterPublicKey []byte, ex
 // for one another regardless of sharing a context, since Verify checks the
 // message bytes too); verify it the same way. Same length-prefixed
 // encoding, same permanent-lockout warning.
-func InviteAcceptancePayload(inviteID string, invitedEd25519PublicKey, invitedWrappingPublicKey []byte) []byte {
+func InviteAcceptancePayload(inviteID string, invitedSigningPublicKey, invitedWrappingPublicKey []byte) []byte {
 	fields := [][]byte{
 		[]byte(inviteID),
-		invitedEd25519PublicKey,
+		invitedSigningPublicKey,
 		invitedWrappingPublicKey,
 	}
 	return lengthPrefixedConcat(fields)
@@ -87,7 +87,7 @@ const inviteMACInfo = "underground-bb:invite-mac:v1"
 // that check without any real invitee involved at all.
 //
 // k is HKDF-SHA256(inviterSigningSeed, info = inviteMACInfo || inviteID,
-// length 32), computed from the INVITER's own long-term Ed25519 seed --
+// length 32), computed from the INVITER's own composite signing seed --
 // never stored anywhere, and re-derivable by the inviter's own client on
 // any future login purely from (seed, inviteID). The invite link's URL
 // fragment carries k itself (base64url, alongside the fingerprint) --
@@ -97,11 +97,10 @@ const inviteMACInfo = "underground-bb:invite-mac:v1"
 // what makes k unique per invite despite deriving from the same
 // long-term seed every time.
 //
-// inviterSigningSeed is the bare 32-byte Ed25519 seed (ed25519.PrivateKey's
-// first 32 bytes, matching signingKeyFromSeed's own encoding on the
-// TypeScript side) -- not the 64-byte Go-encoded private key, since the
-// public half carries no entropy of its own and including it would only
-// change the derivation for no benefit.
+// inviterSigningSeed is the inviter's 32-byte composite signing seed
+// (CompositeSigningKey.Seed, the whole private key; #407 moved this off the
+// Ed25519 half's seed). It carries all of the key's entropy, so the MAC key
+// is as strong as the signing key itself.
 func DeriveInviteMACKey(inviterSigningSeed []byte, inviteID string) ([]byte, error) {
 	info := inviteMACInfo + inviteID
 	return hkdf.Key(sha256.New, inviterSigningSeed, nil, info, sha256.Size)
@@ -109,7 +108,7 @@ func DeriveInviteMACKey(inviterSigningSeed []byte, inviteID string) ([]byte, err
 
 // ComputeInviteMAC computes MAC_k(payload) -- HMAC-SHA256 keyed by the
 // per-invite key DeriveInviteMACKey derives, over the exact same
-// InviteAcceptancePayload bytes the invitee's Ed25519 signature already
+// InviteAcceptancePayload bytes the invitee's composite signature already
 // covers. Reusing that payload rather than defining a third byte encoding
 // means the MAC and the signature can never be checked against
 // inconsistent views of "which keys were accepted."

@@ -55,7 +55,7 @@ type CreateInviteInput struct {
 
 	InviterUserID           string
 	InviterSigningPublicKey []byte
-	// CreationSignature is crypto.Sign(inviterPriv, ContextInvite,
+	// CreationSignature is crypto.CompositeSign(inviterKey, ContextInvite,
 	// crypto.InviteCreationPayload(inviteID, groupID, inviterSigningPublicKey,
 	// expiresAt)). This package does not verify it -- see CreateInvite's own
 	// doc comment for why that belongs in the handler, matching every other
@@ -349,10 +349,10 @@ type AcceptInviteInput struct {
 	InviteID string
 
 	InvitedUserID            string
-	InvitedEd25519PublicKey  []byte
+	InvitedSigningPublicKey  []byte
 	InvitedWrappingPublicKey []byte
-	// AcceptanceSignature is crypto.Sign(inviteePriv, ContextInvite,
-	// crypto.InviteAcceptancePayload(inviteID, invitedEd25519PublicKey,
+	// AcceptanceSignature is crypto.CompositeSign(inviteeKey, ContextInvite,
+	// crypto.InviteAcceptancePayload(inviteID, invitedSigningPublicKey,
 	// invitedWrappingPublicKey)). Verified by the handler before this call,
 	// alongside CreationSignature -- see AcceptInvite's own doc comment.
 	AcceptanceSignature []byte
@@ -418,12 +418,12 @@ func (c *Client) AcceptInvite(ctx context.Context, in AcceptInviteInput) error {
 			"PK": &types.AttributeValueMemberS{Value: "INVITE#" + in.InviteID},
 			"SK": &types.AttributeValueMemberS{Value: "META"},
 		},
-		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk"),
+		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedSigningPublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk"),
 		ConditionExpression:      aws.String("attribute_not_exists(InvitedUserID)"),
 		ExpressionAttributeNames: map[string]string{"#TTL": "TTL"},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":uid":    &types.AttributeValueMemberS{Value: in.InvitedUserID},
-			":ed":     &types.AttributeValueMemberB{Value: in.InvitedEd25519PublicKey},
+			":ed":     &types.AttributeValueMemberB{Value: in.InvitedSigningPublicKey},
 			":x":      &types.AttributeValueMemberB{Value: in.InvitedWrappingPublicKey},
 			":sig":    &types.AttributeValueMemberB{Value: in.AcceptanceSignature},
 			":mac":    &types.AttributeValueMemberB{Value: in.InviteMAC},
@@ -453,12 +453,12 @@ func (c *Client) AcceptInvite(ctx context.Context, in AcceptInviteInput) error {
 			"PK": &types.AttributeValueMemberS{Value: "USER#" + invite.InviterUserID},
 			"SK": &types.AttributeValueMemberS{Value: "SENT#" + in.InviteID},
 		},
-		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedEd25519PublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd"),
+		UpdateExpression:         aws.String("SET InvitedUserID = :uid, InvitedSigningPublicKey = :ed, InvitedWrappingPublicKey = :x, AcceptanceSignature = :sig, InviteMAC = :mac, #TTL = :ttl, CompletionDeadline = :cd"),
 		ConditionExpression:      aws.String("attribute_exists(PK)"),
 		ExpressionAttributeNames: map[string]string{"#TTL": "TTL"},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":uid": &types.AttributeValueMemberS{Value: in.InvitedUserID},
-			":ed":  &types.AttributeValueMemberB{Value: in.InvitedEd25519PublicKey},
+			":ed":  &types.AttributeValueMemberB{Value: in.InvitedSigningPublicKey},
 			":x":   &types.AttributeValueMemberB{Value: in.InvitedWrappingPublicKey},
 			":sig": &types.AttributeValueMemberB{Value: in.AcceptanceSignature},
 			":mac": &types.AttributeValueMemberB{Value: in.InviteMAC},

@@ -6,7 +6,7 @@
 //
 // A record admits a member if ALL of these hold:
 //   - it is the invitee's own: its keys are the ones the server now serves for
-//     them (the Ed25519 key among their served signing keys, the X-Wing key
+//     them (the composite signing key among their served signing keys, the X-Wing key
 //     equal to the served wrapping key, or carried to it by the invitee's
 //     verified KEYCHANGE# chain once they have rotated). A record for other
 //     keys admits nobody at the address the server is offering;
@@ -35,10 +35,13 @@
 
 import { base64ToBytes } from './base64.js'
 import { chainCarriesKeys, type OwnKeyHistory } from './own-history.js'
-import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
-import { SigningContext } from './ed25519.js'
+import {
+  COMPOSITE_PUBLIC_KEY_SIZE,
+  COMPOSITE_SIGNATURE_SIZE,
+  compositeVerify,
+} from './composite.js'
+import { SigningContext } from './signing-context.js'
 import { XWING_PUBLIC_KEY_SIZE } from './xwing.js'
-import { verifyRecord } from './halves.js'
 import {
   keysOnDay,
   parseSortKey,
@@ -53,7 +56,7 @@ export interface AdmissionRecord {
   readonly inviteeUserId: string
   readonly inviterUserId: string
   readonly inviteId: string
-  readonly inviteeEd25519PublicKey: string
+  readonly inviteeSigningPublicKey: string
   readonly inviteeWrappingPublicKey: string
   readonly inviterGrantRef: string
   /** UTC date, YYYY-MM-DD. */
@@ -120,9 +123,9 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
 
   // The wire names are from before #402/#406: these now carry the invitee's
   // composite signing key and X-Wing wrapping key (#403 renames them).
-  const ed = decode(record.inviteeEd25519PublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
+  const ed = decode(record.inviteeSigningPublicKey, COMPOSITE_PUBLIC_KEY_SIZE)
   const x = decode(record.inviteeWrappingPublicKey, XWING_PUBLIC_KEY_SIZE)
-  const sig = decode(record.signature, 64)
+  const sig = decode(record.signature, COMPOSITE_SIGNATURE_SIZE)
   if (ed === null || x === null || sig === null) return reject('the admission record is malformed')
   const day = dayStart(record.day)
   if (day === null) return reject('the admission record has a malformed date')
@@ -178,7 +181,7 @@ export function verifyAdmission(input: VerifyAdmissionInput): AdmissionVerdict {
     record.generation,
   )
   for (const key of keysOnDay(input.inviterHistory, day)) {
-    if (verifyRecord(key, SigningContext.Admission, payload, sig)) return { ok: true }
+    if (compositeVerify(key, SigningContext.Admission, payload, sig)) return { ok: true }
   }
   return reject('the admission signature does not verify under any key the inviter held that day')
 }

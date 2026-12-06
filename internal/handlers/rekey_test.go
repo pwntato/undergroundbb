@@ -19,7 +19,7 @@ import (
 
 func selfRekeyBody(t *testing.T, user registeredUser, gid string, gen int64) selfRekeyRequest {
 	t.Helper()
-	sig, err := crypto.Sign(user.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, user.userID, user.userID, gen, crypto.RekeyReasonSelf))
+	sig, err := crypto.CompositeSign(user.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, user.userID, user.userID, gen, crypto.RekeyReasonSelf))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,13 +41,13 @@ func TestSelfRekeyStartsARotationThatRemovesNoOneAndConsumesTheRow(t *testing.T)
 	ok := selfRekeyBody(t, next, gid, 1)
 
 	// A signature made for a removal, over the same fields, is not a re-key.
-	asRemoval, err := crypto.Sign(next.signPriv, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, next.userID, next.userID, 1))
+	asRemoval, err := crypto.CompositeSign(next.signKey, crypto.ContextRotationStart, crypto.RotationStartPayload(gid, next.userID, next.userID, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	removalContext := ok
 	removalContext.StartSignature = base64.StdEncoding.EncodeToString(asRemoval)
-	wrongReason, err := crypto.Sign(next.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, next.userID, next.userID, 1, crypto.RekeyReasonApproval))
+	wrongReason, err := crypto.CompositeSign(next.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, next.userID, next.userID, 1, crypto.RekeyReasonApproval))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +55,8 @@ func TestSelfRekeyStartsARotationThatRemovesNoOneAndConsumesTheRow(t *testing.T)
 	approvalReason.StartSignature = base64.StdEncoding.EncodeToString(wrongReason)
 	wrongGen := ok
 	wrongGen.Generation = 2 // signed for 1, so only the generation check can refuse it
+	brokenMLDSA := ok
+	brokenMLDSA.StartSignature = breakMLDSAHalf(t, ok.StartSignature)
 
 	for name, tc := range map[string]struct {
 		cookie *http.Cookie
@@ -65,6 +67,7 @@ func TestSelfRekeyStartsARotationThatRemovesNoOneAndConsumesTheRow(t *testing.T)
 		"unauthenticated":        {nil, ok, http.StatusUnauthorized, ""},
 		"removal-context sig":    {nextCookie, removalContext, http.StatusBadRequest, "bad_signature"},
 		"approval-reason sig":    {nextCookie, approvalReason, http.StatusBadRequest, "bad_signature"},
+		"ML-DSA half broken":     {nextCookie, brokenMLDSA, http.StatusBadRequest, "bad_signature"},
 		"wrong generation":       {nextCookie, wrongGen, http.StatusBadRequest, ""},
 		"signed by the old keys": {nextCookie, selfRekeyBody(t, owner, gid, 1), http.StatusBadRequest, "bad_signature"},
 	} {

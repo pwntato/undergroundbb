@@ -23,7 +23,7 @@ import { lengthPrefixedConcat } from './payload.js'
  * invite-handshake note: it was signed in an earlier draft, played no part
  * in verifying or completing the handshake, and has been dropped.
  *
- * Sign this payload under ed25519.SigningContext.Invite; verify it the same
+ * Sign this payload under SigningContext.Invite; verify it the same
  * way. Same length-prefixed encoding as trustAnchorPayload/roleGrantPayload,
  * matching internal/crypto/invite.go's InviteCreationPayload byte-for-byte.
  * This must never change once a real invite has been signed under it.
@@ -46,13 +46,13 @@ export function inviteCreationPayload(
 /**
  * Builds the canonical byte string the invitee signs at step 2 of the
  * invite handshake -- see docs/DESIGN.md, "Invites -- the signed handshake":
- * "Verifies the inviter's signature, then signs {invite_id, ed25519_pub,
+ * "Verifies the inviter's signature, then signs {invite_id, signing_pub,
  * wrapping_pub} with their own key." Binding the invite id ties this
  * acceptance to one specific invite; binding both of the invitee's own
  * current public keys is what step 3 verifies before ever wrapping the
  * group key to them.
  *
- * Sign this payload under ed25519.SigningContext.Invite (the same context
+ * Sign this payload under SigningContext.Invite (the same context
  * step 1 uses -- the two payloads have different field shapes and can never
  * be confused for one another); verify it the same way. Matches
  * internal/crypto/invite.go's InviteAcceptancePayload byte-for-byte. This
@@ -60,13 +60,13 @@ export function inviteCreationPayload(
  */
 export function inviteAcceptancePayload(
   inviteId: string,
-  invitedEd25519PublicKey: Uint8Array,
+  invitedSigningPublicKey: Uint8Array,
   invitedWrappingPublicKey: Uint8Array,
 ): Uint8Array {
   const encoder = new TextEncoder()
   return lengthPrefixedConcat([
     encoder.encode(inviteId),
-    invitedEd25519PublicKey,
+    invitedSigningPublicKey,
     invitedWrappingPublicKey,
   ])
 }
@@ -78,7 +78,7 @@ export function inviteAcceptancePayload(
  */
 const INVITE_MAC_INFO = 'underground-bb:invite-mac:v1'
 
-/** Length in bytes of an Ed25519 seed -- deriveInviteMACKey's ikm. */
+/** Length in bytes of a composite signing seed -- deriveInviteMACKey's ikm. */
 const SIGNING_SEED_SIZE = 32
 
 /** Length in bytes of an HMAC-SHA256 tag / deriveInviteMACKey's output. */
@@ -92,15 +92,15 @@ const INVITE_MAC_KEY_SIZE = 32
  * keypair, sign its own inviteAcceptancePayload, and pass: every value
  * step 3 checks arrives in the same response the server controls. k closes
  * that gap because it never crosses the server at all -- derived once at
- * creation from the inviter's own long-term Ed25519 seed, carried in the
+ * creation from the inviter's own composite signing seed, carried in the
  * link's URL fragment (which browsers never transmit), and re-derivable by
  * the inviter's client from (seed, inviteId) alone at step 3, on any
  * future login, with nothing stored.
  *
- * inviterSigningSeed is the bare 32-byte Ed25519 seed
- * (ed25519.SigningKey.seed on this side, the same value
- * signingKeyFromSeed accepts) -- never the derived public key, which
- * carries no entropy of its own.
+ * inviterSigningSeed is the inviter's 32-byte composite signing seed
+ * (CompositeSigningKey.seed, the whole private key; #407 moved this off the
+ * Ed25519 half's seed) -- never the derived public key, which carries no
+ * entropy of its own.
  */
 export function deriveInviteMACKey(inviterSigningSeed: Uint8Array, inviteId: string): Uint8Array {
   if (inviterSigningSeed.length !== SIGNING_SEED_SIZE) {
@@ -113,7 +113,7 @@ export function deriveInviteMACKey(inviterSigningSeed: Uint8Array, inviteId: str
 /**
  * Computes MAC_k(payload) -- HMAC-SHA256 keyed by deriveInviteMACKey's
  * output, over the exact same inviteAcceptancePayload bytes the invitee's
- * Ed25519 signature already covers, so the MAC and the signature can never
+ * composite signature already covers, so the MAC and the signature can never
  * be checked against inconsistent views of "which keys were accepted."
  * Matches internal/crypto/invite.go's ComputeInviteMAC byte-for-byte.
  */

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runSignatureChecks, type SignatureCheck } from '@/lib/crypto/signature-check'
 import { ApiError } from '@/lib/api/auth'
 import type { GroupDetail, WireComment, WireLiveComment, WireReaction } from '@/lib/api/groups'
 import type { UserDetail } from '@/lib/api/users'
 import { bytesToBase64 } from '@/lib/crypto/base64'
-import { SigningContext, sign, type SigningKey } from '@/lib/crypto/ed25519'
+import { SigningContext } from '@/lib/crypto/signing-context'
+import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { signedPayload } from '@/lib/crypto/payload'
 import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedComment, OpenedReaction } from '@/lib/crypto/worker-protocol'
@@ -34,7 +36,7 @@ const DETAIL = {
   wrappedGroupKey: { kemCiphertext: 'e', nonce: 'n', ciphertext: 'c' },
 } as unknown as GroupDetail
 
-function detailOf(id: string, key: SigningKey, username: string): UserDetail {
+function detailOf(id: string, key: CompositeSigningKey, username: string): UserDetail {
   return {
     userId: id,
     username,
@@ -46,14 +48,14 @@ function detailOf(id: string, key: SigningKey, username: string): UserDetail {
   }
 }
 
-function pinOf(id: string, key: SigningKey): PinRecord {
+function pinOf(id: string, key: CompositeSigningKey): PinRecord {
   const payload = pinPayload(ME, id, me.publicKey, WRAP, [key.publicKey], 0, '2026-10-01')
   return {
     pinnedUserId: id,
     signingPublicKeys: [b64(key.publicKey)],
     wrappingPublicKey: b64(WRAP),
     pinnerSigningPublicKey: b64(me.publicKey),
-    signature: b64(sign(me, SigningContext.Pin, payload)),
+    signature: b64(compositeSign(me, SigningContext.Pin, payload)),
     keyEpoch: 0,
     signedDay: '2026-10-01',
   }
@@ -76,7 +78,7 @@ function tombstone(path: string): WireComment {
 let counter = 0
 function wireComment(
   author: string,
-  key: SigningKey,
+  key: CompositeSigningKey,
   path: string,
   over: { generation?: number; signedDay?: string; context?: SigningContext } = {},
 ): WireLiveComment {
@@ -92,7 +94,7 @@ function wireComment(
     signedDay,
     nonce: b64(new Uint8Array(12)),
     ciphertext: b64(ciphertext),
-    signature: b64(sign(key, over.context ?? SigningContext.Comment, payload)),
+    signature: b64(compositeSign(key, over.context ?? SigningContext.Comment, payload)),
   }
 }
 
@@ -155,6 +157,10 @@ function depsFor(w: World): LoadThreadDeps & Parameters<typeof makeAuthorResolve
             : ({ kind: 'opened', index: 1 } as OpenedReaction)
         }),
       ),
+    // The worker's check, run inline (#407).
+    checkSignatures: vi
+      .fn()
+      .mockImplementation(async (items: readonly SignatureCheck[]) => runSignatureChecks(items)),
     getUserDetail: vi.fn().mockImplementation(async (id: string) => {
       const u = users[id]
       if (u === undefined) throw new ApiError(404, 'no such user')
@@ -228,6 +234,39 @@ describe('loadThreadPage', () => {
     // The post and the group are what the worker is asked to open under.
     expect(deps.getThread).toHaveBeenCalledWith(POST_ID, undefined)
     expect(deps.openComments.mock.calls[0]![0]).toMatchObject({ groupId: GROUP, postId: POST_ID })
+  })
+
+  it('checks the page in one worker call and shows the verdicts it returns (#407)', async () => {
+    const comments = [
+      wireComment(ME, me, '0001'),
+      wireComment(ALICE, aliceKey, '0001.0001'),
+      wireComment(ME, me, '1'), // malformed: invalid without a check
+    ]
+    const deps = depsFor({ comments })
+    vi.mocked(deps.checkSignatures).mockResolvedValue([{ kind: 'invalid' }, { kind: 'valid' }])
+    const res = await loadThreadPage(deps, makeAuthorResolver(deps), GROUP, POST_ID)
+    expect(deps.checkSignatures).toHaveBeenCalledTimes(1)
+    const items = vi.mocked(deps.checkSignatures).mock.calls[0]![0]
+    expect(items.map((i) => [i.kind, i.input.authorUserId])).toEqual([
+      ['comment', ME],
+      ['comment', ALICE],
+    ])
+    expect(views(res).map((c) => c.signature)).toEqual([
+      { kind: 'invalid' },
+      { kind: 'valid' },
+      { kind: 'invalid' },
+    ])
+  })
+
+  it('is unchecked, never valid or invalid, when the worker check fails (#407)', async () => {
+    const comments = [wireComment(ME, me, '0001'), wireComment(ALICE, aliceKey, '0001.0001')]
+    const deps = depsFor({ comments })
+    vi.mocked(deps.checkSignatures).mockRejectedValue(new Error('worker crashed'))
+    const res = await loadThreadPage(deps, makeAuthorResolver(deps), GROUP, POST_ID)
+    expect(views(res).map((c) => c.signature)).toEqual([
+      { kind: 'unchecked', reason: 'the signature check did not run' },
+      { kind: 'unchecked', reason: 'the signature check did not run' },
+    ])
   })
 
   it('passes the cursor on and returns the next one', async () => {

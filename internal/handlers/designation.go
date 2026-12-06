@@ -128,7 +128,7 @@ func (h *Handler) putDesignation(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusConflict, msg, "grantor_granted_today")
 		return
 	}
-	sig, err := decodeBase64Field(req.Signature, ed25519SignatureSize, maxSignatureLen)
+	sig, err := decodeBase64Field(req.Signature, crypto.CompositeSignatureSize, crypto.CompositeSignatureSize)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "signature: "+err.Error())
 		return
@@ -142,7 +142,7 @@ func (h *Handler) putDesignation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := crypto.SuccessorDesignationPayload(groupID, userID, req.SuccessorUserID, req.PeriodDays, req.DesignationSortKey, req.AdminGrantRef)
-	if !crypto.VerifyRecord(admin.SigningPublicKey, crypto.ContextSuccessorDesignation, payload, sig) {
+	if !crypto.CompositeVerify(admin.SigningPublicKey, crypto.ContextSuccessorDesignation, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify against the caller's current signing key")
 		return
 	}

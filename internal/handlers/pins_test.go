@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -29,7 +28,7 @@ func utcToday() string { return time.Now().UTC().Format("2006-01-02") }
 func signedPinAt(t *testing.T, pinner registeredUser, pinnedID string, wrapping []byte, epoch uint64, day string, keys ...[]byte) pinRequest {
 	t.Helper()
 	payload := crypto.PinPayload(pinner.userID, pinnedID, pinner.signPub, wrapping, keys, epoch, day)
-	sig, err := crypto.Sign(pinner.signPriv, crypto.ContextPin, payload)
+	sig, err := crypto.CompositeSign(pinner.signKey, crypto.ContextPin, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,13 +149,18 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := doPutPin(t, h, cookie, bob.userID, tampered); rec.Code != http.StatusBadRequest {
 		t.Errorf("tampered wrapping key: %d, want 400", rec.Code)
 	}
+	brokenMLDSA := good
+	brokenMLDSA.Signature = breakMLDSAHalf(t, good.Signature)
+	if rec := doPutPin(t, h, cookie, bob.userID, brokenMLDSA); rec.Code != http.StatusBadRequest {
+		t.Errorf("ML-DSA half broken: %d, want 400", rec.Code)
+	}
 	other := newTestIdentity().sign
-	forged := signedPin(t, registeredUser{userID: alice.userID, signKey: other, signPub: other.PublicKey, signPriv: other.Ed25519PrivateKey()}, bob.userID, bob.wrapPub, bob.signPub)
+	forged := signedPin(t, registeredUser{userID: alice.userID, signKey: other, signPub: other.PublicKey}, bob.userID, bob.wrapPub, bob.signPub)
 	if rec := doPutPin(t, h, cookie, bob.userID, forged); rec.Code != http.StatusConflict {
 		t.Errorf("signed under a key that is not my current one: %d, want 409", rec.Code)
 	}
 	wrongCtxPayload := crypto.PinPayload(alice.userID, bob.userID, alice.signPub, bob.wrapPub, [][]byte{bob.signPub}, 0, utcToday())
-	wrongCtx, _ := crypto.Sign(alice.signPriv, crypto.ContextRoleGrant, wrongCtxPayload)
+	wrongCtx, _ := crypto.CompositeSign(alice.signKey, crypto.ContextRoleGrant, wrongCtxPayload)
 	badCtx := good
 	badCtx.Signature = pinB64(wrongCtx)
 	if rec := doPutPin(t, h, cookie, bob.userID, badCtx); rec.Code != http.StatusBadRequest {
@@ -210,7 +214,7 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := shape(func(r *pinRequest) { r.WrappingPublicKey = "!!!" }); rec.Code != http.StatusBadRequest {
 		t.Errorf("bad wrapping key: %d, want 400", rec.Code)
 	}
-	if rec := shape(func(r *pinRequest) { r.Signature = pinB64(make([]byte, ed25519.SignatureSize-1)) }); rec.Code != http.StatusBadRequest {
+	if rec := shape(func(r *pinRequest) { r.Signature = pinB64(make([]byte, crypto.CompositeSignatureSize-1)) }); rec.Code != http.StatusBadRequest {
 		t.Errorf("short signature: %d, want 400", rec.Code)
 	}
 	many := make([]string, maxPinSigningKeys+1)

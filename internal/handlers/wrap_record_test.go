@@ -16,7 +16,7 @@ import (
 // writes (#280): the generation and member key epoch of that wrap.
 func wrapFields(t *testing.T, wrapper registeredUser, gid, memberID string, gen int64, epoch uint64, reason, day string) wrapRecordFields {
 	t.Helper()
-	sig, err := crypto.Sign(wrapper.signPriv, crypto.ContextWrapRecord, crypto.WrapRecordPayload(gid, wrapper.userID, memberID, gen, epoch, reason, day))
+	sig, err := crypto.CompositeSign(wrapper.signKey, crypto.ContextWrapRecord, crypto.WrapRecordPayload(gid, wrapper.userID, memberID, gen, epoch, reason, day))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +86,19 @@ func TestRewrapStoresAndServesTheApproversRecord(t *testing.T) {
 		body approveRewrapRequest
 		code string
 	}{
-		"signature without a day":     {onlySig, ""},
-		"day without a signature":     {onlyDay, ""},
-		"a day that has passed":       {staleDay, "signed_day_stale"},
-		"signed for another member":   {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.dave.userID, 1, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
-		"signed for another epoch":    {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 1, 2, crypto.RekeyReasonApproval, today)), "bad_signature"},
-		"signed for another gen":      {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 0, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
-		"signed as a self wrap":       {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 1, 1, crypto.RekeyReasonSelf, today)), "bad_signature"},
-		"signed by another account":   {withFields(approveBody(1, 1), wrapFields(t, f.dave, f.gid, f.carol.userID, 1, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
+		"signature without a day":   {onlySig, ""},
+		"day without a signature":   {onlyDay, ""},
+		"a day that has passed":     {staleDay, "signed_day_stale"},
+		"signed for another member": {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.dave.userID, 1, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
+		"signed for another epoch":  {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 1, 2, crypto.RekeyReasonApproval, today)), "bad_signature"},
+		"signed for another gen":    {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 0, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
+		"signed as a self wrap":     {withFields(approveBody(1, 1), wrapFields(t, f.owner, f.gid, f.carol.userID, 1, 1, crypto.RekeyReasonSelf, today)), "bad_signature"},
+		"signed by another account": {withFields(approveBody(1, 1), wrapFields(t, f.dave, f.gid, f.carol.userID, 1, 1, crypto.RekeyReasonApproval, today)), "bad_signature"},
+		"ML-DSA half broken": {withFields(approveBody(1, 1), func() wrapRecordFields {
+			w := wrapFields(t, f.owner, f.gid, f.carol.userID, 1, 1, crypto.RekeyReasonApproval, today)
+			w.WrapSignature = breakMLDSAHalf(t, w.WrapSignature)
+			return w
+		}()), "bad_signature"},
 		"signed with a re-key digest": {withFields(approveBody(1, 1), rekeySigAsWrap(t, f.owner, f.gid, f.carol.userID, today)), "bad_signature"},
 	} {
 		rec := call(tc.body)
@@ -129,7 +134,7 @@ func withFields(b approveRewrapRequest, f wrapRecordFields) approveRewrapRequest
 // wrap-record fields: another context, so it must not verify.
 func rekeySigAsWrap(t *testing.T, wrapper registeredUser, gid, memberID, day string) wrapRecordFields {
 	t.Helper()
-	sig, err := crypto.Sign(wrapper.signPriv, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, wrapper.userID, memberID, 1, crypto.RekeyReasonApproval))
+	sig, err := crypto.CompositeSign(wrapper.signKey, crypto.ContextRotationRekey, crypto.RotationRekeyPayload(gid, wrapper.userID, memberID, 1, crypto.RekeyReasonApproval))
 	if err != nil {
 		t.Fatal(err)
 	}

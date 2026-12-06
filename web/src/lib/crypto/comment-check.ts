@@ -17,7 +17,7 @@
 //
 // Pure and never throws.
 
-import { SigningContext } from './ed25519.js'
+import { SigningContext } from './signing-context.js'
 import { checkSignedItem, type AuthorKeys, type SignatureVerdict } from './post-check.js'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
