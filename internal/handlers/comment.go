@@ -405,7 +405,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request) {
 	// reaction by reaction: the comments after the cut, with their reactions,
 	// come on the next page, because the cursor moves back to the last comment
 	// kept. Dropping a reaction instead would be silent.
-	if keep, keepRxns := fitThreadPage(rows, rxns, h.threadBudgetBytes()); keep < len(rows) {
+	if keep, keepRxns := fitThreadPage(rows, rxns, h.pageBudgetBytes()); keep < len(rows) {
 		rows, rxns = rows[:keep], rxns[:keepRxns]
 		next = strings.TrimPrefix(rows[keep-1].SK, db.CommentSortKeyPrefix)
 	}

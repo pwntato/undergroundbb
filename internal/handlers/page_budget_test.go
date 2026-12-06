@@ -201,7 +201,7 @@ func TestThreadPagesCutByTheBudgetLoseNoCommentAndNoReaction(t *testing.T) {
 	}
 
 	// A budget that holds about three comments with their reactions.
-	h.threadBudget = 3 * (commentWireSize(comment("0001", 600)) + 5*reactionWireSize(reaction("0001", "00000000-0000-4000-8000-000000000000")))
+	h.pageBudget = 3 * (commentWireSize(comment("0001", 600)) + 5*reactionWireSize(reaction("0001", "00000000-0000-4000-8000-000000000000")))
 	paths, rxns, short, bodies := walkThread(t, h, cookie, pid, 100)
 	if short == 0 {
 		t.Fatal("the budget never cut a page, so this proves nothing")
@@ -213,8 +213,8 @@ func TestThreadPagesCutByTheBudgetLoseNoCommentAndNoReaction(t *testing.T) {
 		t.Errorf("reactions = %v\nwant %v", rxns, wantRxns)
 	}
 	for i, n := range bodies {
-		if n > h.threadBudget {
-			t.Errorf("page %d is %d bytes, over the %d budget", i+1, n, h.threadBudget)
+		if n > h.pageBudget {
+			t.Errorf("page %d is %d bytes, over the %d budget", i+1, n, h.pageBudget)
 		}
 	}
 }
@@ -222,7 +222,7 @@ func TestThreadPagesCutByTheBudgetLoseNoCommentAndNoReaction(t *testing.T) {
 func TestThreadWithABudgetSmallerThanOneCommentStillMakesProgress(t *testing.T) {
 	h, _, pid, owner, cookie := commentFixture(t)
 	wantPaths, wantRxns := seedBusyThread(t, pid, owner.userID, 4, 3)
-	h.threadBudget = 1
+	h.pageBudget = 1
 	paths, rxns, _, _ := walkThread(t, h, cookie, pid, 100)
 	if strings.Join(paths, ",") != strings.Join(wantPaths, ",") || strings.Join(rxns, ",") != strings.Join(wantRxns, ",") {
 		t.Fatalf("comments %v\nreactions %v", paths, rxns)
@@ -241,7 +241,7 @@ func TestThreadWithNoCommentsServesAllThePostsReactionsWhateverTheBudget(t *test
 	for r := 0; r < 4; r++ {
 		storeReactionAt(t, pid, "0000", fmt.Sprintf("00000000-0000-4000-8000-%012d", r))
 	}
-	h.threadBudget = 1
+	h.pageBudget = 1
 	out := decodeThread(t, doThread(t, h, cookie, pid, ""))
 	if len(out.Reactions) != 4 || out.NextCursor != "" {
 		t.Fatalf("%d reactions, cursor %q", len(out.Reactions), out.NextCursor)
@@ -251,15 +251,15 @@ func TestThreadWithNoCommentsServesAllThePostsReactionsWhateverTheBudget(t *test
 // A Lambda's synchronous response is limited to 6 MB; the default budget must
 // leave room for encoding and for the estimates being rough.
 func TestDefaultThreadBudgetLeavesRoomUnderALambdaResponse(t *testing.T) {
-	if defaultThreadBudget > 5<<20 {
-		t.Errorf("defaultThreadBudget = %d, over 5 MB", defaultThreadBudget)
+	if defaultPageBudget > 5<<20 {
+		t.Errorf("defaultPageBudget = %d, over 5 MB", defaultPageBudget)
 	}
 	h := &Handler{}
-	if h.threadBudgetBytes() != defaultThreadBudget {
+	if h.pageBudgetBytes() != defaultPageBudget {
 		t.Error("a zero override must mean the default")
 	}
-	h.threadBudget = 1234
-	if h.threadBudgetBytes() != 1234 {
+	h.pageBudget = 1234
+	if h.pageBudgetBytes() != 1234 {
 		t.Error("an override must be used")
 	}
 }
