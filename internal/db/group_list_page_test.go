@@ -138,3 +138,76 @@ func TestListGroupsCursorStaysInTheCallersMemberships(t *testing.T) {
 		t.Fatalf("first page has %d, want %d", all, len(want))
 	}
 }
+
+// TestListGroupsPagesOnPastTheQuerySizeLimit: a Query stops at 1 MB however
+// high its Limit, and says so only through LastEvaluatedKey. Membership rows
+// big enough to hit that cut before limit+1 rows must still end the page
+// with a cursor, not look like the last page and drop the rest (#419 review;
+// real rotated memberships are about 4.9 KB, so about 200 of them come
+// within 6% of the cut).
+func TestListGroupsPagesOnPastTheQuerySizeLimit(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	const rows, limit, pad = 60, 100, 40000
+	userID := "test-user-" + randomSuffix(t)
+
+	var want []string
+	var reqs []types.WriteRequest
+	put := func(item map[string]types.AttributeValue) {
+		reqs = append(reqs, types.WriteRequest{PutRequest: &types.PutRequest{Item: item}})
+		if len(reqs) == 25 {
+			writeAll(t, c, reqs)
+			reqs = nil
+		}
+	}
+	for i := 0; i < rows; i++ {
+		gid := "test-group-" + randomSuffix(t)
+		want = append(want, gid)
+		put(map[string]types.AttributeValue{
+			"PK":         &types.AttributeValueMemberS{Value: "GROUP#" + gid},
+			"SK":         &types.AttributeValueMemberS{Value: "META"},
+			"Visibility": &types.AttributeValueMemberS{Value: "private"},
+		})
+		put(map[string]types.AttributeValue{
+			"PK":     &types.AttributeValueMemberS{Value: "GROUP#" + gid},
+			"SK":     &types.AttributeValueMemberS{Value: "MEMBER#" + userID},
+			"GSI1PK": &types.AttributeValueMemberS{Value: "USER#" + userID},
+			"GSI1SK": &types.AttributeValueMemberS{Value: "GROUP#" + gid},
+			"Role":   &types.AttributeValueMemberS{Value: "member"},
+			"Pad":    &types.AttributeValueMemberB{Value: make([]byte, pad)},
+		})
+	}
+	if len(reqs) > 0 {
+		writeAll(t, c, reqs)
+	}
+	t.Cleanup(func() {
+		var dels []types.WriteRequest
+		for _, gid := range want {
+			for _, sk := range []string{"META", "MEMBER#" + userID} {
+				dels = append(dels, types.WriteRequest{DeleteRequest: &types.DeleteRequest{Key: map[string]types.AttributeValue{
+					"PK": &types.AttributeValueMemberS{Value: "GROUP#" + gid},
+					"SK": &types.AttributeValueMemberS{Value: sk},
+				}}})
+			}
+		}
+		for i := 0; i < len(dels); i += 25 {
+			writeAll(t, c, dels[i:min(i+25, len(dels))])
+		}
+	})
+	slices.Sort(want)
+
+	memberships, _, next, err := c.ListGroups(ctx, userID, "", limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(memberships) >= rows {
+		t.Fatalf("first page has all %d rows: the 1 MB cut was not reached, so this test proves nothing", rows)
+	}
+	if next == "" {
+		t.Fatalf("first page stopped at the 1 MB cut with %d of %d rows and no cursor: the rest would be dropped", len(memberships), rows)
+	}
+	got, pages := walkGroups(t, c, userID, limit)
+	if !slices.Equal(got, want) {
+		t.Fatalf("walk over %d pages returned %d groups, want all %d once", pages, len(got), rows)
+	}
+}
