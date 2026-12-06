@@ -153,7 +153,7 @@ From now on every push to `main` deploys itself.
 - **Backups.** The DynamoDB table has point-in-time recovery turned on, and deletion protection. The server only ever holds ciphertext, so a restore does not need any key from you.
 - **Alarms.** Two groups of alarms publish to SNS topics: the test-account purge and the cost guard. Set `ALARM_EMAIL` (step 6) to hear about them.
 - **Tearing down.** `terraform destroy` stops at two things. The table has deletion protection: set `deletion_protection_enabled = false` in `terraform/dynamodb.tf` and apply. The frontend bucket is not empty and has no `force_destroy`, and it is versioned, so `aws s3 rm --recursive` is not enough: every object version and delete marker has to go (emptying the bucket in the S3 console does that), or set `force_destroy = true` on `aws_s3_bucket.frontend` in the same apply that turns off deletion protection. Then destroy. The state bucket and the Route 53 zone are not managed by the main configuration, and the bootstrap is destroyed separately. This path has not been exercised, so read the plan.
-- **Migrations you do not need.** The one-time `cmd/wipe-v1-keyrows` and `cmd/rekey-reaction-notifs` programs fix rows written by older versions of the code. A new deployment never has those rows, so it never runs them.
+- **Migrations you do not need.** The one-time `cmd/wipe-v1-keyrows`, `cmd/rekey-reaction-notifs` and `cmd/wipe-all` programs deal with rows written by older versions of the code. A new deployment never has those rows, so it never runs them.
 
 ## Configuration
 
@@ -349,7 +349,7 @@ sends. Async retries are off, so a failed run waits for the next schedule. Accou
 
 ### Migrations for older deployments
 
-These two programs only matter for a deployment that ran code from before the change they follow. A new deployment never has the old rows.
+These programs only matter for a deployment that ran code from before the change they follow. A new deployment never has the old rows.
 
 **One-time migration for key rotation (#62).** Pins and verification records moved to payload v2 (they
 carry a signed day, and a pin carries the pinned user's `KeyEpoch`), so every existing v1 `PIN#` and
@@ -377,6 +377,24 @@ the write run until a dry run reports `moved`, `superseded`, `orphaned` and `ret
 AWS_REGION=us-west-2 TABLE_NAME=<table> go run ./cmd/rekey-reaction-notifs                        # report only
 AWS_REGION=us-west-2 TABLE_NAME=<table> REKEY_DRY_RUN=false go run ./cmd/rekey-reaction-notifs    # write
 ```
+
+**One-time wipe for the post-quantum key formats (#408).** The post-quantum formats (#401 to #407)
+shipped with no migration: the accounts, group keys and signed rows written before them do not work
+with the new code. A deployment that ran the older code deletes every item with `cmd/wipe-all`,
+once, after the post-quantum code is deployed, from a shell with your own AWS credentials (it needs
+`dynamodb:Scan`, which the Lambda roles do not carry). It deletes items only; the table, its deletion
+protection and its point-in-time recovery stay. It defaults to a dry run that counts items by
+partition prefix and sort key kind, only the exact string `WIPE_DRY_RUN=false` deletes, and
+`CONFIRM_TABLE` must equal `TABLE_NAME`. It reads every key before it deletes anything and stops,
+deleting nothing, if a partition key has a prefix the app does not write. After deleting it scans
+again and reports what is left (rows written while it ran):
+
+```sh
+AWS_REGION=us-west-2 TABLE_NAME=<table> CONFIRM_TABLE=<table> go run ./cmd/wipe-all                      # report only
+AWS_REGION=us-west-2 TABLE_NAME=<table> CONFIRM_TABLE=<table> WIPE_DRY_RUN=false go run ./cmd/wipe-all   # delete
+```
+
+Point-in-time recovery backups keep the old rows for their retention window (35 days by default).
 
 ### CloudFront, the origin secret and the pipeline
 
