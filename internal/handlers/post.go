@@ -203,7 +203,8 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 
 // Page sizes for GET /api/groups/{groupId}/posts. A post is at most about
 // 14 KB on the wire at the default caps, so a full page of the maximum stays
-// well inside a Lambda response.
+// well inside a Lambda response; at the configurable ceilings it is about
+// 140 KB, and fitPostPage cuts the page at the response budget.
 const (
 	defaultPostPageSize = 20
 	maxPostPageSize     = 50
@@ -329,6 +330,12 @@ func (h *Handler) listPosts(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		WriteInternalError(w, r, err, "could not list posts")
 		return
+	}
+	// A page that would outgrow the response budget is cut short; the cursor
+	// moves back to the last post kept, so the rest come on the next page.
+	if keep := fitPostPage(rows, h.pageBudgetBytes()); keep < len(rows) {
+		rows = rows[:keep]
+		next = rows[keep-1].SK
 	}
 	entries := make([]postEntry, 0, len(rows))
 	for i := range rows {

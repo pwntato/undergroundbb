@@ -41,7 +41,7 @@ import {
   verifyInviteMAC,
 } from './invite.js'
 import { decodeKeyBundle, encodeKeyBundle } from './keybundle.js'
-import { pinPayload } from './pin.js'
+import { keySetDigest, pinPayload } from './pin.js'
 import { joinRequestPayload } from './joinRequest.js'
 import { decodeComment, encodeComment, type CommentContent } from './comment.js'
 import { decodeReaction, encodeReaction } from './reaction.js'
@@ -498,11 +498,11 @@ export function signWrapRecord(
 
 /**
  * #63: signs a pin of another user's key set under the caller's own current
- * signing key. signingPublicKeys is a set (pinPayload sorts it). The result
+ * signing key. signingPublicKeys is a set, signed as its keySetDigest (#404). The result
  * carries the signing key used, which is what the server checks against the
  * caller's profile and what evaluatePin later requires to be the caller's
  * current key. keyEpoch is the pinned user's KeyEpoch as served, and the signed
- * day is today (UTC), both inside the signed payload (pin v2, #62).
+ * day is today (UTC), both inside the signed payload (since pin v2, #62).
  */
 export function signPin(
   keys: LiveKeys,
@@ -511,19 +511,27 @@ export function signPin(
   wrappingPublicKey: Uint8Array,
   keyEpoch: number,
   now: Date = new Date(),
-): { pinnerSigningPublicKey: string; signature: string; keyEpoch: number; signedDay: string } {
+): {
+  signingKeySetDigest: string
+  pinnerSigningPublicKey: string
+  signature: string
+  keyEpoch: number
+  signedDay: string
+} {
   const signedDay = now.toISOString().slice(0, 10)
+  const digest = keySetDigest(signingPublicKeys)
   const payload = pinPayload(
     keys.userId,
     pinnedUserId,
     keys.signingKey.publicKey,
     wrappingPublicKey,
-    signingPublicKeys,
+    digest,
     keyEpoch,
     signedDay,
   )
   const signature = compositeSign(keys.signingKey, SigningContext.Pin, payload)
   return {
+    signingKeySetDigest: bytesToBase64(digest),
     pinnerSigningPublicKey: bytesToBase64(keys.signingKey.publicKey),
     signature: bytesToBase64(signature),
     keyEpoch,

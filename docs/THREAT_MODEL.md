@@ -63,6 +63,19 @@ every signed-in user, including people who share no group with them, so it is id
 dump and on the site; the profile editor says so. The registration day is day resolution, the same
 granularity as the timing the database-dump row already covers, so it adds no new class of leak.
 
+**Against a future quantum computer (#401 to #408).** Data copied today cannot be opened later by
+someone with a large quantum computer. Group keys are wrapped with X-Wing (ML-KEM-768 and X25519
+together), so a wrap stays closed as long as either half holds. Everything else is symmetric
+encryption (AES-256-GCM) and hashing, which a quantum computer does not meaningfully weaken at these
+sizes. Every signature is composite (Ed25519 and ML-DSA-65), so none can be forged either; see the
+attack table below. Traffic to the site is protected the same way: CloudFront negotiates the hybrid
+TLS key exchange `X25519MLKEM768` (checked against undergroundbb.com on 2026-12-05) with any browser
+that offers it. A browser that does not gets a classical exchange, and traffic recorded from it could
+be read later. All of this holds from the prod wipe (#408) on: after it no classical-only wrap is
+stored, and no code can read one. The exception is the database's point-in-time recovery backups.
+Those taken before the wipe still hold X25519-only wraps until they age out, 35 days by default
+(DynamoDB's retention, which `terraform/dynamodb.tf` does not change).
+
 ## What is not protected
 
 These are deliberate design decisions, not oversights.

@@ -16,7 +16,8 @@ import {
   successorDesignationPayload,
   trustAnchorPayload,
 } from '@/lib/crypto/group'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 import { buildOwnKeyHistory } from '@/lib/crypto/own-history'
 import { makeKeyChange, rowId } from '@/lib/crypto/own-history.testkit'
 import type { StoredAnchorPin } from '@/lib/groups/anchorPin'
@@ -131,13 +132,13 @@ function deps(
         pinnedUserId,
         w.selfKey.publicKey,
         base64ToBytes(wrappingPublicKey),
-        signingPublicKeys.map((k) => base64ToBytes(k)),
+        keySetDigest(signingPublicKeys.map((k) => base64ToBytes(k))),
         keyEpoch,
         '2026-10-21',
       )
       keyPins.set(pinnedUserId, {
         pinnedUserId,
-        signingPublicKeys,
+        signingKeySetDigest: pinDigestB64(signingPublicKeys),
         wrappingPublicKey,
         pinnerSigningPublicKey: b64(w.selfKey.publicKey),
         signature: b64(compositeSign(w.selfKey, SigningContext.Pin, payload)),
@@ -372,7 +373,9 @@ describe('checkGrants key pinning (#63)', () => {
     expect(r.blockedKeyUsers).toEqual([ALICE])
     expect(r.statuses.get(BOB)?.status).toBe('unverified')
     // Never re-pinned over the mismatch.
-    expect(d.keyPins.get(ALICE)?.signingPublicKeys).toEqual([b64(w.aliceKey.publicKey)])
+    expect(d.keyPins.get(ALICE)?.signingKeySetDigest).toBe(
+      pinDigestB64([b64(w.aliceKey.publicKey)]),
+    )
   })
 
   it('blocks when the server only ADDS a superseded key to a pinned user', async () => {

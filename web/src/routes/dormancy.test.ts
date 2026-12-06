@@ -8,9 +8,10 @@ import type { UserProjection } from '@/lib/api/users'
 import { base64ToBytes, bytesToBase64 } from '@/lib/crypto/base64'
 import { SigningContext } from '@/lib/crypto/signing-context'
 import { compositeSign } from '@/lib/crypto/composite'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { findChanged, findDormant, loadDormancy } from './dormancy'
 import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -143,10 +144,18 @@ describe('changed keys (#62)', () => {
     keyEpoch: number,
     signer = me,
   ): PinRecord {
-    const payload = pinPayload(ME, id, me.publicKey, WRAP, [key.publicKey], keyEpoch, '2026-10-01')
+    const payload = pinPayload(
+      ME,
+      id,
+      me.publicKey,
+      WRAP,
+      keySetDigest([key.publicKey]),
+      keyEpoch,
+      '2026-10-01',
+    )
     return {
       pinnedUserId: id,
-      signingPublicKeys: [bytesToBase64(key.publicKey)],
+      signingKeySetDigest: pinDigestB64([bytesToBase64(key.publicKey)]),
       wrappingPublicKey: bytesToBase64(WRAP),
       pinnerSigningPublicKey: bytesToBase64(me.publicKey),
       signature: bytesToBase64(compositeSign(signer, SigningContext.Pin, payload)),
@@ -277,10 +286,18 @@ describe('changed keys (#62)', () => {
     // verifies. BOB's pin predates the caller's rotation, so it is dropped;
     // CAROL's was signed under the current key, so her change stays offered.
     const meNew = testSigningKey()
-    const payload = pinPayload(ME, CAROL, meNew.publicKey, WRAP, [old.publicKey], 0, '2026-10-01')
+    const payload = pinPayload(
+      ME,
+      CAROL,
+      meNew.publicKey,
+      WRAP,
+      keySetDigest([old.publicKey]),
+      0,
+      '2026-10-01',
+    )
     const carolPin: PinRecord = {
       pinnedUserId: CAROL,
-      signingPublicKeys: [bytesToBase64(old.publicKey)],
+      signingKeySetDigest: pinDigestB64([bytesToBase64(old.publicKey)]),
       wrappingPublicKey: bytesToBase64(WRAP),
       pinnerSigningPublicKey: bytesToBase64(meNew.publicKey),
       signature: bytesToBase64(compositeSign(meNew, SigningContext.Pin, payload)),

@@ -8,7 +8,7 @@ import { SigningContext } from '@/lib/crypto/signing-context'
 import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { joinRequestPayload } from '@/lib/crypto/joinRequest'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import {
   joinApprovalFailureMessage,
   prepareJoinApproval,
@@ -21,6 +21,7 @@ import {
   type RequestToJoinDeps,
 } from './runJoinRequests'
 import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const SELF = '22222222-2222-4222-8222-222222222222'
@@ -87,11 +88,19 @@ function pinOf(p: Person, keyEpoch = 0): PinRecord {
   const sig = compositeSign(
     own,
     SigningContext.Pin,
-    pinPayload(SELF, REQUESTER, own.publicKey, p.xRaw, [p.signing.publicKey], keyEpoch, signedDay),
+    pinPayload(
+      SELF,
+      REQUESTER,
+      own.publicKey,
+      p.xRaw,
+      keySetDigest([p.signing.publicKey]),
+      keyEpoch,
+      signedDay,
+    ),
   )
   return {
     pinnedUserId: REQUESTER,
-    signingPublicKeys: [p.edB64],
+    signingKeySetDigest: pinDigestB64([p.edB64]),
     wrappingPublicKey: p.xB64,
     pinnerSigningPublicKey: ownPub,
     signature: bytesToBase64(sig),

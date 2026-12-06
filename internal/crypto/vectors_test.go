@@ -282,6 +282,7 @@ type pinVector struct {
 	PinnedUUID        string   `json:"pinned_uuid"`
 	WrappingPublicHex string   `json:"wrapping_public_key_hex"`
 	SigningKeysHex    []string `json:"signing_keys_hex"`
+	KeySetDigestHex   string   `json:"key_set_digest_hex"`
 	KeyEpoch          uint64   `json:"key_epoch"`
 	SignedDay         string   `json:"signed_day"`
 	PayloadHex        string   `json:"payload_hex"`
@@ -1143,8 +1144,8 @@ func TestVectorAdmission(t *testing.T) {
 // orders and must share a payload).
 func TestVectorPin(t *testing.T) {
 	v := loadVectors(t)
-	if len(v.Pin) != 4 {
-		t.Fatalf("expected 4 pin vectors, got %d", len(v.Pin))
+	if len(v.Pin) != 5 {
+		t.Fatalf("expected 5 pin vectors, got %d", len(v.Pin))
 	}
 	for _, tc := range v.Pin {
 		t.Run(tc.Name, func(t *testing.T) {
@@ -1157,7 +1158,11 @@ func TestVectorPin(t *testing.T) {
 				keys = append(keys, mustHex(t, k))
 			}
 
-			gotPayload := PinPayload(tc.PinnerUUID, tc.PinnedUUID, pub, mustHex(t, tc.WrappingPublicHex), keys, tc.KeyEpoch, tc.SignedDay)
+			digest := KeySetDigest(keys)
+			if !bytes.Equal(digest, mustHex(t, tc.KeySetDigestHex)) {
+				t.Fatalf("KeySetDigest = %x, want %s", digest, tc.KeySetDigestHex)
+			}
+			gotPayload := PinPayload(tc.PinnerUUID, tc.PinnedUUID, pub, mustHex(t, tc.WrappingPublicHex), digest, tc.KeyEpoch, tc.SignedDay)
 			if !bytes.Equal(gotPayload, wantPayload) {
 				t.Fatalf("PinPayload = %x, want %x", gotPayload, wantPayload)
 			}
@@ -1171,10 +1176,15 @@ func TestVectorPin(t *testing.T) {
 			if !CompositeVerify(pub, ContextPin, wantPayload, wantSig) {
 				t.Fatal("Verify rejected the vector's own signature over PinPayload")
 			}
-			if CompositeVerify(pub, SigningContext("underground-bb:pin:v1"), wantPayload, wantSig) {
-				t.Fatal("a v2 pin signature must not verify under the v1 context")
+			for _, older := range []string{"underground-bb:pin:v1", "underground-bb:pin:v2"} {
+				if CompositeVerify(pub, SigningContext(older), wantPayload, wantSig) {
+					t.Fatalf("a v3 pin signature must not verify under %s", older)
+				}
 			}
 		})
+	}
+	if v.Pin[4].KeySetDigestHex != v.Pin[0].KeySetDigestHex || v.Pin[4].PayloadHex != v.Pin[0].PayloadHex {
+		t.Fatal("a repeated key must not change the digest or the payload")
 	}
 	if v.Pin[0].PayloadHex != v.Pin[1].PayloadHex {
 		t.Fatal("same key set in a different order must produce the same payload")

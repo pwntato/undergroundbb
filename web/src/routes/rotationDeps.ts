@@ -59,7 +59,7 @@ export function makePinKeys(userId: string): RotationDeps['pinKeys'] {
       wrappingPublicKey,
       keyEpoch,
     })
-    await putPin(pinnedUserId, { signingPublicKeys, wrappingPublicKey, ...signed })
+    await putPin(pinnedUserId, { wrappingPublicKey, ...signed })
   }
 }
 

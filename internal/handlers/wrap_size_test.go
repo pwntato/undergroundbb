@@ -104,7 +104,7 @@ func TestSignedAndWrapBodiesFitTheirCaps(t *testing.T) {
 		{"designate successor", putDesignationRequest{DesignationSortKey: ref, SuccessorUserID: uuid, PeriodDays: math.MaxInt32, AdminGrantRef: ref, Signature: sig}, maxDesignationBodyBytes},
 		{"claim designation", claimDesignationRequest{DesignationSortKey: ref, ClaimSortKey: ref, Signature: sig}, maxClaimBodyBytes},
 		{"verification", verificationRequest{Fingerprint: ref, VerifierSigningPublicKey: b64(crypto.CompositePublicKeySize), Signature: sig, SignedDay: "2026-12-04"}, maxVerificationBodyBytes},
-		{"pin, most keys", maxPin(), maxPinBodyBytes},
+		{"pin", maxPin(), maxPinBodyBytes},
 	}
 	for _, tc := range cases {
 		b, err := json.Marshal(tc.body)
@@ -120,17 +120,15 @@ func TestSignedAndWrapBodiesFitTheirCaps(t *testing.T) {
 	}
 }
 
-// maxPin is a pin at its largest: maxPinSigningKeys composite signing keys.
+// maxPin is a pin at its largest. Its size does not depend on the pinned
+// user's key count: the key set is a digest (#404).
 func maxPin() pinRequest {
-	p := pinRequest{
+	return pinRequest{
+		SigningKeySetDigest:    b64(crypto.KeySetDigestSize),
 		WrappingPublicKey:      b64(crypto.XWingPublicKeySize),
 		PinnerSigningPublicKey: b64(crypto.CompositePublicKeySize),
 		Signature:              b64(crypto.CompositeSignatureSize),
 		KeyEpoch:               math.MaxUint64,
 		SignedDay:              "2026-12-04",
 	}
-	for range maxPinSigningKeys {
-		p.SigningPublicKeys = append(p.SigningPublicKeys, b64(crypto.CompositePublicKeySize))
-	}
-	return p
 }

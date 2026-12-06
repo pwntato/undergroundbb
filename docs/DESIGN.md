@@ -206,7 +206,12 @@ ciphertext, signature) newest sort key first, to any member, and verifies nothin
 can only move inside the group's own partition; `limit` is 1 to 50 (default 20). A post past its TTL is skipped even
 though DynamoDB has not deleted it yet, and one request makes at most `db.ListPostsMaxPasses` (10) queries doing so,
 so over a long run of such posts a page may be short or even empty while still carrying `nextCursor`: the cursor is
-the last key read, and an empty page with a cursor means "keep going", not "no posts". The sort key orders by day,
+the last key read, and an empty page with a cursor means "keep going", not "no posts". A page is also bounded by
+response size, as a thread page is (below): at the size caps' ceilings (a 100,000-byte body and a 2,000-byte title) a
+post is about 140 KB on the wire and a page of 50 about 7 MB, over a Lambda's 6 MB response. So the handler weighs
+each post (`postWireSize`, checked by a test never to undercount the real JSON) against the same 4 MB budget and cuts
+the page at the first post that no longer fits, with the cursor at the last post kept (`fitPostPage`). The first post
+is always kept, so every page makes progress. At the default caps a full page is about 0.9 MB and is never cut. The sort key orders by day,
 then by a random suffix, so **within a day the server's order means nothing**: each page is re-sorted within each day
 by the decrypted time, newest first, with unreadable posts last. A day that runs over a page boundary is ordered
 within each page only; the screen does not re-sort across pages. The reader (`routes/runListPosts.ts`) does the
@@ -269,7 +274,7 @@ query returns at most 1 MB; a cursor means "keep going", never "this page was fu
 size.** The reaction read itself is not capped (a page's reactions are at most the page size times the group's members,
 one per user per target), and sizing the default page against the member cap would not help, since an Open or public
 group has no cap. Instead the handler weighs the page (a base64-and-key estimate of each comment and reaction, checked
-by a test never to undercount the real JSON) against `defaultThreadBudget`, 4 MB under a Lambda's 6 MB response limit,
+by a test never to undercount the real JSON) against `defaultPageBudget`, 4 MB under a Lambda's 6 MB response limit,
 and cuts the comments from the first one that no longer fits. The cursor moves back to the last comment kept, and the
 reactions of the comments cut are not sent: the next page reads them with their comments, so none is lost or sent
 twice. The first comment is always kept, so every page makes progress, and the post's own reactions always go out with
@@ -1219,7 +1224,8 @@ own client verifies it against the key that was current that day, from the pinne
 history. Pins and verification records therefore move to payload version 2
 (`underground-bb:pin:v2`, `underground-bb:verification:v2`). A verifier uses only the v2
 signing context, so a row that claims v1 fails and a v2 row relabelled v1 by the server fails the same
-way. **A pin or record that does not verify is `bad-signature`, never `first-sight`**, exactly as
+way. (Pins have since moved to v3, `underground-bb:pin:v3`, which signs the key set's digest instead of
+the keys (#404); the same rule holds, so a v2 pin fails as `bad-signature`.) **A pin or record that does not verify is `bad-signature`, never `first-sight`**, exactly as
 `evaluatePin` already treats any pin that fails verification (the server must not be able to reset a pin by
 corrupting it): it is withheld and named to the user and never re-pinned over. Existing v1 rows are
 therefore wiped once, by a migration step in the v2 slice (`PIN#` and `VERIFIED#` for every user),
@@ -1372,11 +1378,17 @@ replay worse than they were, and does not fix them.
 
 **What a pin covers, and what counts as a match.** A pin signs the pinned user's current X-Wing wrapping key and
 their composite signing keys as a *set* (current plus every superseded key, order not significant), together with
-both uuids and the pinner's own signing key. A served key set matches only if it is **exactly equal** to the pinned
-one. A set that merely *adds* a key is a mismatch, not an "extension": a server inventing a superseded key for
+both uuids and the pinner's own signing key. The set is signed and stored as its digest, not as the keys (pin v3,
+#404): `KeySetDigest` is SHA-256 over the key count and the keys sorted bytewise with repeats dropped, length-prefixed, the same shape as
+a rotation's roster digest. Carrying every 1984-byte key, a pin of someone who had rotated 64 times outgrew the
+request cap, so nobody could newly pin them, and at about 190 the row would have passed DynamoDB's 400 KB item limit.
+A pin is now about 9 KB however many keys it covers. What still grows with rotations is the served history the
+client hashes, which the single user read carries in full up to about 290 rotations (Key rotation, above). A served
+key set matches only if its digest is **exactly equal** to the pinned one. A set that merely *adds* a key is a mismatch, not an "extension": a server inventing a superseded key for
 someone looks identical, and that key would then verify backdated grants. A legitimate rotation is a different
 set with a higher `KeyEpoch`, so it hard-blocks and resolves through approval like any other change; the
-`KEYCHANGE#` chain only tells the person deciding whether the new key was introduced by a holder of the pinned one. Implemented as `PUT /api/pins/{userId}`
+`KEYCHANGE#` chain only tells the person deciding whether the new key was introduced by a holder of the pinned one
+(`keyChangeEvidence`: the chain's keys up to the rotation after the pinned epoch must hash to the pinned digest). Implemented as `PUT /api/pins/{userId}`
 (the server checks the signature under the caller's current key, for hygiene only) and `GET /api/pins` (the caller's
 own pins, unverified by the server); the verdict logic is `evaluatePin` in `web/src/lib/crypto/pin.ts`.
 The roster check (`runGrantCheck.ts`) pin-checks every grantor's served key set before the grant-chain verifier sees

@@ -797,9 +797,11 @@ func (s SentInvite) EffectiveCompletionDeadline() int64 {
 type Pin struct {
 	Record
 
-	// SigningPublicKeys is the pinned user's composite signing key set as the pinner saw
-	// it: current and superseded, as a set (order is not significant).
-	SigningPublicKeys [][]byte `dynamodbav:"SigningPublicKeys"`
+	// SigningKeySetDigest is crypto.KeySetDigest of the pinned user's composite
+	// signing key set as the pinner saw it: current and superseded, as a set.
+	// A digest, not the keys, so the row stays one size however many times the
+	// pinned user rotates (#404).
+	SigningKeySetDigest []byte `dynamodbav:"SigningKeySetDigest"`
 	// WrappingPublicKey is the pinned user's current X-Wing key.
 	WrappingPublicKey []byte `dynamodbav:"WrappingPublicKey"`
 	// PinnerSigningPublicKey is the key Signature was made under. Untrusted on
@@ -809,7 +811,7 @@ type Pin struct {
 	Signature              []byte `dynamodbav:"Signature"`
 	// KeyEpoch is the pinned user's KeyEpoch the pinner saw, and SignedDay the
 	// UTC day the pin was signed ("2006-01-02"); both are inside the signed
-	// payload (pin v2, #62). A row without SignedDay is a v1 row.
+	// payload (since pin v2, #62).
 	KeyEpoch  uint64 `dynamodbav:"KeyEpoch"`
 	SignedDay string `dynamodbav:"SignedDay"`
 }

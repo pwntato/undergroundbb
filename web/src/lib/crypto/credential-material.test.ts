@@ -94,6 +94,7 @@ import {
   type XWingKey,
 } from './xwing.js'
 import { testLiveKeys, testSigningKey, testWrappingKey } from './identity.testkit.js'
+import { pinDigestB64 } from './pin.testkit.js'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -2242,7 +2243,7 @@ describe('signPin', () => {
 
     const pin = {
       pinnedUserId: PINNED,
-      signingPublicKeys: [bytesToBase64(bob.publicKey)],
+      signingKeySetDigest: pinDigestB64([bytesToBase64(bob.publicKey)]),
       wrappingPublicKey: bytesToBase64(wrapping),
       pinnerSigningPublicKey,
       signature,

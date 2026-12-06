@@ -27,17 +27,14 @@ func utcToday() string { return time.Now().UTC().Format("2006-01-02") }
 // signedPinAt is signedPin with an explicit pinned KeyEpoch and signed day.
 func signedPinAt(t *testing.T, pinner registeredUser, pinnedID string, wrapping []byte, epoch uint64, day string, keys ...[]byte) pinRequest {
 	t.Helper()
-	payload := crypto.PinPayload(pinner.userID, pinnedID, pinner.signPub, wrapping, keys, epoch, day)
+	digest := crypto.KeySetDigest(keys)
+	payload := crypto.PinPayload(pinner.userID, pinnedID, pinner.signPub, wrapping, digest, epoch, day)
 	sig, err := crypto.CompositeSign(pinner.signKey, crypto.ContextPin, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc := make([]string, 0, len(keys))
-	for _, k := range keys {
-		enc = append(enc, pinB64(k))
-	}
 	return pinRequest{
-		SigningPublicKeys:      enc,
+		SigningKeySetDigest:    pinB64(digest),
 		WrappingPublicKey:      pinB64(wrapping),
 		PinnerSigningPublicKey: pinB64(pinner.signPub),
 		Signature:              pinB64(sig),
@@ -102,7 +99,7 @@ func TestPutPinRoundTripsAndReplaces(t *testing.T) {
 		resp.Pins[0].Signature != req.Signature ||
 		resp.Pins[0].PinnerSigningPublicKey != pinB64(alice.signPub) ||
 		resp.Pins[0].WrappingPublicKey != pinB64(bob.wrapPub) ||
-		len(resp.Pins[0].SigningPublicKeys) != 1 || resp.Pins[0].SigningPublicKeys[0] != pinB64(bob.signPub) {
+		resp.Pins[0].SigningKeySetDigest != pinB64(crypto.KeySetDigest([][]byte{bob.signPub})) {
 		t.Fatalf("pins = %+v", resp.Pins)
 	}
 
@@ -113,7 +110,7 @@ func TestPutPinRoundTripsAndReplaces(t *testing.T) {
 		t.Fatalf("re-put: %d %s", rec.Code, rec.Body.String())
 	}
 	resp = decodePins(t, doListPins(t, h, cookie, ""))
-	if len(resp.Pins) != 1 || len(resp.Pins[0].SigningPublicKeys) != 2 || resp.Pins[0].Signature != req2.Signature {
+	if len(resp.Pins) != 1 || resp.Pins[0].SigningKeySetDigest != req2.SigningKeySetDigest || resp.Pins[0].Signature != req2.Signature {
 		t.Fatalf("after replace pins = %+v", resp.Pins)
 	}
 }
@@ -159,7 +156,7 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 	if rec := doPutPin(t, h, cookie, bob.userID, forged); rec.Code != http.StatusConflict {
 		t.Errorf("signed under a key that is not my current one: %d, want 409", rec.Code)
 	}
-	wrongCtxPayload := crypto.PinPayload(alice.userID, bob.userID, alice.signPub, bob.wrapPub, [][]byte{bob.signPub}, 0, utcToday())
+	wrongCtxPayload := crypto.PinPayload(alice.userID, bob.userID, alice.signPub, bob.wrapPub, crypto.KeySetDigest([][]byte{bob.signPub}), 0, utcToday())
 	wrongCtx, _ := crypto.CompositeSign(alice.signKey, crypto.ContextRoleGrant, wrongCtxPayload)
 	badCtx := good
 	badCtx.Signature = pinB64(wrongCtx)
@@ -198,31 +195,44 @@ func TestPutPinRejectsBadInput(t *testing.T) {
 
 	shape := func(mutate func(*pinRequest)) *httptest.ResponseRecorder {
 		r := good
-		r.SigningPublicKeys = append([]string(nil), good.SigningPublicKeys...)
 		mutate(&r)
 		return doPutPin(t, h, cookie, bob.userID, r)
 	}
-	if rec := shape(func(r *pinRequest) { r.SigningPublicKeys = nil }); rec.Code != http.StatusBadRequest {
-		t.Errorf("empty key set: %d, want 400", rec.Code)
+	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = "" }); rec.Code != http.StatusBadRequest {
+		t.Errorf("no key set digest: %d, want 400", rec.Code)
 	}
-	if rec := shape(func(r *pinRequest) { r.SigningPublicKeys = append(r.SigningPublicKeys, r.SigningPublicKeys[0]) }); rec.Code != http.StatusBadRequest {
-		t.Errorf("duplicate key: %d, want 400", rec.Code)
+	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = pinB64(make([]byte, crypto.KeySetDigestSize-1)) }); rec.Code != http.StatusBadRequest {
+		t.Errorf("short digest: %d, want 400", rec.Code)
 	}
-	if rec := shape(func(r *pinRequest) { r.SigningPublicKeys[0] = pinB64([]byte("short")) }); rec.Code != http.StatusBadRequest {
-		t.Errorf("short key: %d, want 400", rec.Code)
+	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = pinB64(make([]byte, crypto.KeySetDigestSize+1)) }); rec.Code != http.StatusBadRequest {
+		t.Errorf("long digest: %d, want 400", rec.Code)
+	}
+	// Signed by the pinner over the wrong-length digest, so only the length
+	// check stands between it and the table.
+	for _, n := range []int{crypto.KeySetDigestSize - 1, crypto.KeySetDigestSize + 1} {
+		odd := make([]byte, n)
+		payload := crypto.PinPayload(alice.userID, bob.userID, alice.signPub, bob.wrapPub, odd, 0, utcToday())
+		oddSig, err := crypto.CompositeSign(alice.signKey, crypto.ContextPin, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest, r.Signature = pinB64(odd), pinB64(oddSig) }); rec.Code != http.StatusBadRequest {
+			t.Errorf("signed %d-byte digest: %d, want 400", n, rec.Code)
+		}
+	}
+	if rec := shape(func(r *pinRequest) { r.SigningKeySetDigest = "!!!" }); rec.Code != http.StatusBadRequest {
+		t.Errorf("digest not base64: %d, want 400", rec.Code)
+	}
+	if rec := shape(func(r *pinRequest) {
+		r.SigningKeySetDigest = pinB64(crypto.KeySetDigest([][]byte{bob.signPub, newSigningPub()}))
+	}); rec.Code != http.StatusBadRequest {
+		t.Errorf("digest changed after signing: %d, want 400", rec.Code)
 	}
 	if rec := shape(func(r *pinRequest) { r.WrappingPublicKey = "!!!" }); rec.Code != http.StatusBadRequest {
 		t.Errorf("bad wrapping key: %d, want 400", rec.Code)
 	}
 	if rec := shape(func(r *pinRequest) { r.Signature = pinB64(make([]byte, crypto.CompositeSignatureSize-1)) }); rec.Code != http.StatusBadRequest {
 		t.Errorf("short signature: %d, want 400", rec.Code)
-	}
-	many := make([]string, maxPinSigningKeys+1)
-	for i := range many {
-		many[i] = pinB64(newSigningPub())
-	}
-	if rec := shape(func(r *pinRequest) { r.SigningPublicKeys = many }); rec.Code != http.StatusBadRequest {
-		t.Errorf("too many keys: %d, want 400", rec.Code)
 	}
 
 	if got := decodePins(t, doListPins(t, h, cookie, "")); len(got.Pins) != 0 {
@@ -283,18 +293,31 @@ func TestListPinsIsPrivatePaginatedAndValidated(t *testing.T) {
 	}
 }
 
-// TestPutPinFitsTheMostSigningKeys checks maxPinBodyBytes against the largest
-// pin a client can send: maxPinSigningKeys composite signing keys (about
-// 2.6 KB each in base64) plus an X-Wing wrapping key.
-func TestPutPinFitsTheMostSigningKeys(t *testing.T) {
+// TestPinOfAUserPastManyRotationsIsOneSize is #404's fix: a pin carried every
+// signing key the pinned user had held, so after 64 rotations (65 keys) nobody
+// could newly pin them, and the row would pass DynamoDB's 400 KB item limit at
+// about 190. A pin now signs and stores the set's digest: 300 keys pin, the
+// pin comes back with the digest of those keys, and the body is the same size
+// as a pin of one key.
+func TestPinOfAUserPastManyRotationsIsOneSize(t *testing.T) {
 	h := New(config.FromEnv(), testDB(t))
 	alice, cookie := loggedInUser(t, h)
 	bob := registerTestUser(t, h)
 	keys := [][]byte{bob.signPub}
-	for len(keys) < maxPinSigningKeys {
+	for len(keys) < 300 {
 		keys = append(keys, newSigningPub())
 	}
-	if rec := doPutPin(t, h, cookie, bob.userID, signedPin(t, alice, bob.userID, bob.wrapPub, keys...)); rec.Code != http.StatusNoContent {
+	many := signedPin(t, alice, bob.userID, bob.wrapPub, keys...)
+	if rec := doPutPin(t, h, cookie, bob.userID, many); rec.Code != http.StatusNoContent {
 		t.Fatalf("put with %d keys: %d %s", len(keys), rec.Code, rec.Body.String())
+	}
+	resp := decodePins(t, doListPins(t, h, cookie, ""))
+	if len(resp.Pins) != 1 || resp.Pins[0].SigningKeySetDigest != pinB64(crypto.KeySetDigest(keys)) {
+		t.Fatalf("pins = %+v", resp.Pins)
+	}
+	one, _ := json.Marshal(signedPin(t, alice, bob.userID, bob.wrapPub, bob.signPub))
+	big, _ := json.Marshal(many)
+	if len(big) != len(one) {
+		t.Errorf("a pin of %d keys is %d bytes, a pin of one is %d; want the same", len(keys), len(big), len(one))
 	}
 }

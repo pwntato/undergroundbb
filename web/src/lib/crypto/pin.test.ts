@@ -8,12 +8,14 @@ import { SigningContext } from './signing-context.js'
 import { type CompositeSigningKey, compositeSign } from './composite.js'
 import {
   evaluatePin,
+  keySetDigest,
   pinPayload,
   servedSigningKeySet,
   type PinRecord,
   type ServedUserKeys,
 } from './pin.js'
 import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { pinDigestB64 } from './pin.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -63,13 +65,13 @@ function makePin(
     opts.pinned ?? BOB,
     signer.publicKey,
     wrapping,
-    keys.map((k) => k.publicKey),
+    keySetDigest(keys.map((k) => k.publicKey)),
     opts.keyEpoch ?? 0,
     opts.day ?? DAY,
   )
   return {
     pinnedUserId: BOB,
-    signingPublicKeys: keys.map((k) => b64(k.publicKey)),
+    signingKeySetDigest: pinDigestB64(keys.map((k) => b64(k.publicKey))),
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64((opts.recordedSigner ?? signer).publicKey),
     signature: b64(compositeSign(signer, SigningContext.Pin, payload)),
@@ -149,7 +151,7 @@ describe('evaluatePin', () => {
   })
 
   it('a pin signed under the v1 pin context is bad-signature', () => {
-    const payload = pinPayload(ME, BOB, me.publicKey, wrapA, [bob.publicKey], 0, DAY)
+    const payload = pinPayload(ME, BOB, me.publicKey, wrapA, keySetDigest([bob.publicKey]), 0, DAY)
     const v1 = b64(compositeSign(me, 'underground-bb:pin:v1' as never, payload))
     expect(run({ ...makePin(), signature: v1 }, served(bob, []))).toBe('bad-signature')
   })
@@ -211,8 +213,12 @@ describe('evaluatePin', () => {
     expect(run(makePin({ signer: bobOld }), served(bob, []))).toBe('bad-signature')
   })
 
-  it('an empty pinned key set is bad-signature', () => {
-    expect(run({ ...makePin(), signingPublicKeys: [] }, served(bob, []))).toBe('bad-signature')
+  it('a pinned digest that is not 32 bytes is bad-signature', () => {
+    for (const digest of ['', b64(new Uint8Array(31)), b64(new Uint8Array(33)), '!!!']) {
+      expect(run({ ...makePin(), signingKeySetDigest: digest }, served(bob, []))).toBe(
+        'bad-signature',
+      )
+    }
   })
 
   it('undecodable base64 never throws', () => {

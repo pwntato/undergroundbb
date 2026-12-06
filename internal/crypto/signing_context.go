@@ -21,9 +21,10 @@ const (
 	// ContextTrustAnchor signs a group's creator-signed trust anchor.
 	ContextTrustAnchor SigningContext = "underground-bb:trust-anchor:v1"
 	// ContextPin signs a user's pin of another user's key set. v2 (#62) adds
-	// the signed day and the pinned user's KeyEpoch; a verifier uses only
-	// this context, so a row claiming v1 fails.
-	ContextPin SigningContext = "underground-bb:pin:v2"
+	// the signed day and the pinned user's KeyEpoch; v3 (#404) signs the key
+	// set as its KeySetDigest instead of the keys. A verifier uses only this
+	// context, so a row claiming an older version fails.
+	ContextPin SigningContext = "underground-bb:pin:v3"
 	// ContextVerification signs a user's record that they compared another
 	// user's fingerprint out of band and it matched (#65). v2 (#62) adds the
 	// signed day.

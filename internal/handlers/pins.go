@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	// maxPinBodyBytes fits maxPinSigningKeys composite signing keys (1984
-	// bytes, about 2.6 KB each in base64), plus the X-Wing wrapping key and
-	// the pinner's own signing key.
-	maxPinBodyBytes    = 192 * 1024
-	maxPinSigningKeys  = 64
+	// maxPinBodyBytes fits a pin: the X-Wing wrapping key, the pinner's
+	// composite signing key, a composite signature and the key set digest, about
+	// 9 KB in base64. The pinned key set is a digest (#404), so this does not
+	// grow with the pinned user's rotations.
+	maxPinBodyBytes    = 16 * 1024
 	defaultPinPageSize = 100
 	maxPinPageSize     = 200
 )
@@ -37,28 +37,31 @@ func validSignedDay(s string) bool {
 
 // pinRequest is the wire shape of PUT /api/pins/{userId}. The client signs
 // crypto.PinPayload(pinnerUUID, pinnedUUID, pinnerSigningPublicKey,
-// wrappingPublicKey, signingPublicKeys, keyEpoch, signedDay) under
-// crypto.ContextPin (v2) with its own current signing key. All keys are base64.
+// wrappingPublicKey, signingKeySetDigest, keyEpoch, signedDay) under
+// crypto.ContextPin (v3) with its own current signing key. All bytes are
+// base64. signingKeySetDigest is crypto.KeySetDigest of the pinned user's
+// signing keys; the server cannot check it against them and does not try:
+// only the pinner's client ever compares it.
 type pinRequest struct {
-	SigningPublicKeys      []string `json:"signingPublicKeys"`
-	WrappingPublicKey      string   `json:"wrappingPublicKey"`
-	PinnerSigningPublicKey string   `json:"pinnerSigningPublicKey"`
-	Signature              string   `json:"signature"`
+	SigningKeySetDigest    string `json:"signingKeySetDigest"`
+	WrappingPublicKey      string `json:"wrappingPublicKey"`
+	PinnerSigningPublicKey string `json:"pinnerSigningPublicKey"`
+	Signature              string `json:"signature"`
 	// KeyEpoch is the pinned user's KeyEpoch the pinner saw; SignedDay is the
-	// UTC day signed ("2006-01-02"). Both are inside the signed payload (v2).
+	// UTC day signed ("2006-01-02"). Both are inside the signed payload.
 	KeyEpoch  uint64 `json:"keyEpoch"`
 	SignedDay string `json:"signedDay"`
 }
 
 // pinEntry is one pin as served by GET /api/pins.
 type pinEntry struct {
-	PinnedUserID           string   `json:"pinnedUserId"`
-	SigningPublicKeys      []string `json:"signingPublicKeys"`
-	WrappingPublicKey      string   `json:"wrappingPublicKey"`
-	PinnerSigningPublicKey string   `json:"pinnerSigningPublicKey"`
-	Signature              string   `json:"signature"`
-	KeyEpoch               uint64   `json:"keyEpoch"`
-	SignedDay              string   `json:"signedDay"`
+	PinnedUserID           string `json:"pinnedUserId"`
+	SigningKeySetDigest    string `json:"signingKeySetDigest"`
+	WrappingPublicKey      string `json:"wrappingPublicKey"`
+	PinnerSigningPublicKey string `json:"pinnerSigningPublicKey"`
+	Signature              string `json:"signature"`
+	KeyEpoch               uint64 `json:"keyEpoch"`
+	SignedDay              string `json:"signedDay"`
 }
 
 // rosterEntry is the list behind one of the caller's own key rotations'
@@ -110,24 +113,10 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dec := base64.StdEncoding.DecodeString
-	if len(req.SigningPublicKeys) < 1 || len(req.SigningPublicKeys) > maxPinSigningKeys {
-		WriteError(w, http.StatusBadRequest, "signingPublicKeys: must hold 1 to "+strconv.Itoa(maxPinSigningKeys)+" keys")
+	digest, err := dec(req.SigningKeySetDigest)
+	if err != nil || len(digest) != crypto.KeySetDigestSize {
+		WriteError(w, http.StatusBadRequest, "signingKeySetDigest: must be a base64 32-byte digest")
 		return
-	}
-	keys := make([][]byte, 0, len(req.SigningPublicKeys))
-	seen := map[string]bool{}
-	for _, k := range req.SigningPublicKeys {
-		b, err := dec(k)
-		if err != nil || len(b) != crypto.CompositePublicKeySize {
-			WriteError(w, http.StatusBadRequest, "signingPublicKeys: each must be a base64 composite signing key")
-			return
-		}
-		if seen[string(b)] {
-			WriteError(w, http.StatusBadRequest, "signingPublicKeys: duplicate key")
-			return
-		}
-		seen[string(b)] = true
-		keys = append(keys, b)
 	}
 	wrapping, err := dec(req.WrappingPublicKey)
 	if err != nil || len(wrapping) != crypto.XWingPublicKeySize {
@@ -141,7 +130,7 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 	}
 	sig, err := dec(req.Signature)
 	if err != nil || len(sig) != crypto.CompositeSignatureSize {
-		WriteError(w, http.StatusBadRequest, "signature: must be a base64 64-byte signature")
+		WriteError(w, http.StatusBadRequest, "signature: must be a base64 composite signature")
 		return
 	}
 
@@ -175,12 +164,12 @@ func (h *Handler) putPin(w http.ResponseWriter, r *http.Request) {
 		WriteErrorWithCode(w, http.StatusConflict, "that user's keys changed; pin again", "pin_epoch_stale")
 		return
 	}
-	payload := crypto.PinPayload(userID, pinnedID, signer, wrapping, keys, req.KeyEpoch, req.SignedDay)
+	payload := crypto.PinPayload(userID, pinnedID, signer, wrapping, digest, req.KeyEpoch, req.SignedDay)
 	if !crypto.CompositeVerify(pinner.SigningPublicKey, crypto.ContextPin, payload, sig) {
 		WriteError(w, http.StatusBadRequest, "signature: does not verify")
 		return
 	}
-	if err := h.db.PutPin(r.Context(), userID, pinnedID, keys, wrapping, signer, sig, req.KeyEpoch, req.SignedDay); err != nil {
+	if err := h.db.PutPin(r.Context(), userID, pinnedID, digest, wrapping, signer, sig, req.KeyEpoch, req.SignedDay); err != nil {
 		WriteInternalError(w, r, err, "could not save pin")
 		return
 	}
@@ -218,13 +207,9 @@ func (h *Handler) listPins(w http.ResponseWriter, r *http.Request) {
 	enc := base64.StdEncoding.EncodeToString
 	entries := make([]pinEntry, 0, len(pins))
 	for _, p := range pins {
-		keys := make([]string, 0, len(p.SigningPublicKeys))
-		for _, k := range p.SigningPublicKeys {
-			keys = append(keys, enc(k))
-		}
 		entries = append(entries, pinEntry{
 			PinnedUserID:           p.SK[len("PIN#"):],
-			SigningPublicKeys:      keys,
+			SigningKeySetDigest:    enc(p.SigningKeySetDigest),
 			WrappingPublicKey:      enc(p.WrappingPublicKey),
 			PinnerSigningPublicKey: enc(p.PinnerSigningPublicKey),
 			Signature:              enc(p.Signature),

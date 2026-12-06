@@ -30,7 +30,7 @@ import {
   trustAnchorPayload,
 } from '@/lib/crypto/group'
 import type { StoredAnchorPin } from '@/lib/groups/anchorPin'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { buildOwnKeyHistory, type OwnKeyHistory } from '@/lib/crypto/own-history'
 import { makeKeyChange, rowId } from '@/lib/crypto/own-history.testkit'
 import { describeRotation, runRotation, type RotationDeps } from './runRotation'
@@ -51,6 +51,7 @@ import {
   testSigningKey,
   type TestSigningKey as SigningKey,
 } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const GROUP = 'g0000000-0000-4000-8000-000000000009'
@@ -88,13 +89,13 @@ function pinFor(p: Person, overrideWrapping?: Uint8Array, keyEpoch = 0): PinReco
     p.id,
     me.publicKey,
     wrapping,
-    [p.signing.publicKey],
+    keySetDigest([p.signing.publicKey]),
     keyEpoch,
     '2026-10-21',
   )
   return {
     pinnedUserId: p.id,
-    signingPublicKeys: [b64(p.signing.publicKey)],
+    signingKeySetDigest: pinDigestB64([b64(p.signing.publicKey)]),
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64(me.publicKey),
     signature: b64(compositeSign(me, SigningContext.Pin, payload)),
@@ -1435,10 +1436,18 @@ describe('runRotation', () => {
       const next = rotated(f, p)
       // An approved pin covers the whole served set: the new key and the one it replaced.
       const keys = [next.signing.publicKey, p.signing.publicKey]
-      const payload = pinPayload(ME, p.id, me.publicKey, next.wrapping, keys, 1, '2026-10-21')
+      const payload = pinPayload(
+        ME,
+        p.id,
+        me.publicKey,
+        next.wrapping,
+        keySetDigest(keys),
+        1,
+        '2026-10-21',
+      )
       f.pins.set(p.id, {
         ...pinFor(next, undefined, 1),
-        signingPublicKeys: keys.map(b64),
+        signingKeySetDigest: pinDigestB64(keys.map(b64)),
         signature: b64(compositeSign(me, SigningContext.Pin, payload)),
       })
       const out = await runRotation(f.deps(), GROUP)
@@ -2550,10 +2559,18 @@ describe('re-admitting a member', () => {
     ])
     // The pin was approved for the new keys (the whole served set).
     const keys = [next.signing.publicKey, p.signing.publicKey]
-    const payload = pinPayload(ME, p.id, me.publicKey, next.wrapping, keys, 0, '2026-10-21')
+    const payload = pinPayload(
+      ME,
+      p.id,
+      me.publicKey,
+      next.wrapping,
+      keySetDigest(keys),
+      0,
+      '2026-10-21',
+    )
     f.pins.set(p.id, {
       ...pinFor(next),
-      signingPublicKeys: keys.map(b64),
+      signingKeySetDigest: pinDigestB64(keys.map(b64)),
       signature: b64(compositeSign(me, SigningContext.Pin, payload)),
     })
     const { deps } = readmitDeps(f)

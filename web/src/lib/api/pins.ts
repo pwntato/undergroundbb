@@ -58,7 +58,7 @@ export async function listKeyChangeRosters(): Promise<readonly WireKeyChangeRost
 }
 
 export interface PutPinRequest {
-  readonly signingPublicKeys: readonly string[]
+  readonly signingKeySetDigest: string
   readonly wrappingPublicKey: string
   readonly pinnerSigningPublicKey: string
   readonly signature: string

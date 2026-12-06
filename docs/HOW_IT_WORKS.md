@@ -155,6 +155,16 @@ Every group has an expiry, **30 days** by default. After that, posts, and the co
 
 Expiry is the most useful protection at any group size: a message that no longer exists cannot be read by someone who steals the database later, or by a member who was removed. A deployment may allow groups to turn it off. A group that does keeps everything for good, and gives up that protection. See [Message expiration](DESIGN.md#message-expiration).
 
+## Future quantum computers
+
+Someone could copy the locked data today and keep it until a large quantum computer exists, then try to open it. That would break much of the encryption the web uses now. UndergroundBB is built so the copy stays locked anyway:
+
+- **Group keys are locked twice over.** Each member's copy is locked with two methods at once, an older one and a newer one designed to resist quantum computers (X-Wing: X25519 and ML-KEM-768). Opening it means breaking both.
+- **Signatures are doubled too.** Everything you sign carries two signatures (Ed25519 and ML-DSA-65), and both must check out, so nobody can fake a post or a key change in your name.
+- **The connection is covered.** Your browser and the site agree on their connection keys with the same kind of two-in-one method (`X25519MLKEM768`), as long as your browser supports it. Recent versions of Chrome and Firefox do, and so do Apple devices from iOS 26 and macOS 26 on.
+
+One gap remains for a short time. The database keeps automatic backups for 35 days, and backups from before the switch to these methods still hold the older, single-method locks until they expire. See [What is protected](THREAT_MODEL.md#what-is-protected).
+
 ## What this does not protect against
 
 - **The person running the server can change the website's code.** The code that locks and unlocks your messages is delivered by the server. A dishonest or hacked operator could ship a version that sends them your password. Integrity checks make this harder to do quietly, but they cannot stop an operator who controls the site. If that is part of your threat model, you need an app installed from a binary you have checked yourself, and this is not that. See [limitation 1](THREAT_MODEL.md#1-a-malicious-operator-can-serve-malicious-javascript).

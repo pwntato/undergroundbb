@@ -55,7 +55,7 @@ import { joinRequestPayload } from './joinRequest.js'
 import { decodeKeyBundle, encodeKeyBundle } from './keybundle.js'
 import { signedPayload } from './payload.js'
 import { handoffWrapAAD, keyRotationPayload, rosterDigest, rosterEntryId } from './key-rotation.js'
-import { pinPayload } from './pin.js'
+import { keySetDigest, pinPayload } from './pin.js'
 import { verificationPayload } from './verification.js'
 
 const VECTORS_PATH = fileURLToPath(
@@ -274,6 +274,7 @@ interface VectorFile {
     pinned_uuid: string
     wrapping_public_key_hex: string
     signing_keys_hex: string[]
+    key_set_digest_hex: string
     key_epoch: number
     signed_day: string
     payload_hex: string
@@ -870,20 +871,24 @@ describe('admission vectors', () => {
   }
 })
 
-// Pins pinPayload's exact encoding (#63), including that the signing key set
-// is order-independent: two vectors list the same keys in different orders.
+// Pins keySetDigest and pinPayload's exact encoding (#63, #404), including that
+// the signing key set is order-independent: two vectors list the same keys in
+// different orders.
 describe('pin vectors', () => {
   for (const tc of vectors.pin) {
     it(tc.name, () => {
       const key = compositeSigningKeyFromSeed(hexToBytes(tc.seed_hex))
       expect(bytesToHex(key.publicKey)).toBe(tc.public_key_hex)
 
+      const digest = keySetDigest(tc.signing_keys_hex.map(hexToBytes))
+      expect(bytesToHex(digest)).toBe(tc.key_set_digest_hex)
+
       const payload = pinPayload(
         tc.pinner_uuid,
         tc.pinned_uuid,
         key.publicKey,
         hexToBytes(tc.wrapping_public_key_hex),
-        tc.signing_keys_hex.map(hexToBytes),
+        digest,
         tc.key_epoch,
         tc.signed_day,
       )
