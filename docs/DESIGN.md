@@ -1379,7 +1379,7 @@ replay worse than they were, and does not fix them.
 **What a pin covers, and what counts as a match.** A pin signs the pinned user's current X-Wing wrapping key and
 their composite signing keys as a *set* (current plus every superseded key, order not significant), together with
 both uuids and the pinner's own signing key. The set is signed and stored as its digest, not as the keys (pin v3,
-#404): `KeySetDigest` is SHA-256 over the key count and the keys sorted bytewise, length-prefixed, the same shape as
+#404): `KeySetDigest` is SHA-256 over the key count and the keys sorted bytewise with repeats dropped, length-prefixed, the same shape as
 a rotation's roster digest. Carrying every 1984-byte key, a pin of someone who had rotated 64 times outgrew the
 request cap, so nobody could newly pin them, and at about 190 the row would have passed DynamoDB's 400 KB item limit.
 A pin is now about 9 KB however many keys it covers. What still grows with rotations is the served history the

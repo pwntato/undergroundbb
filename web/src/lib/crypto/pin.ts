@@ -63,12 +63,14 @@ export const KEY_SET_DIGEST_SIZE = 32
  * The digest a pin signs in place of a user's signing keys: SHA-256 over the
  * key count (decimal) and the keys sorted bytewise, length-prefixed. Must match
  * internal/crypto/pin.go's KeySetDigest byte-for-byte (pinned by the shared
- * vectors). The keys are a set, so order does not matter; pass them deduped
- * (servedSigningKeySet does), as the count is hashed.
+ * vectors). The keys are a set: order does not matter, and a repeated key is
+ * dropped before counting, so callers need not dedupe.
  */
 export function keySetDigest(signingKeys: readonly Uint8Array[]): Uint8Array {
-  const sorted = [...signingKeys].sort(compareBytes)
-  return sha256(lengthPrefixedConcat([encoder.encode(String(sorted.length)), ...sorted]))
+  const set = [...signingKeys]
+    .sort(compareBytes)
+    .filter((k, i, all) => i === 0 || compareBytes(all[i - 1]!, k) !== 0)
+  return sha256(lengthPrefixedConcat([encoder.encode(String(set.length)), ...set]))
 }
 
 /**

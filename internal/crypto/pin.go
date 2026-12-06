@@ -52,14 +52,21 @@ const KeySetDigestSize = sha256.Size
 // KeySetDigest is the digest a pin signs in place of a user's signing keys:
 // SHA-256 over the key count (decimal) and the keys sorted bytewise,
 // length-prefixed like every payload here. The keys are a set: the same keys in
-// any order give the same digest. The count is hashed ahead of the keys, so a
-// set cannot be re-cut into a different number of keys with the same
+// any order, or with a key repeated, give the same digest, because a repeat is
+// dropped before counting. The count is hashed ahead of the keys, so a set
+// cannot be re-cut into a different number of keys with the same
 // concatenation.
 func KeySetDigest(signingKeys [][]byte) []byte {
 	sorted := make([][]byte, len(signingKeys))
 	copy(sorted, signingKeys)
 	sort.Slice(sorted, func(i, j int) bool { return bytes.Compare(sorted[i], sorted[j]) < 0 })
-	fields := append([][]byte{[]byte(strconv.Itoa(len(sorted)))}, sorted...)
+	set := sorted[:0]
+	for _, k := range sorted {
+		if len(set) == 0 || !bytes.Equal(set[len(set)-1], k) {
+			set = append(set, k)
+		}
+	}
+	fields := append([][]byte{[]byte(strconv.Itoa(len(set)))}, set...)
 	sum := sha256.Sum256(lengthPrefixedConcat(fields))
 	return sum[:]
 }

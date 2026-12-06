@@ -908,6 +908,9 @@ func main() {
 			{"one_key", [][]byte{pinned1}, 0},
 			// Same keys as two_keys but a different epoch: the epoch is signed.
 			{"two_keys_epoch_2", [][]byte{pinned1, pinned2}, 2},
+			// The same keys as two_keys with one repeated: the digest is of
+			// the set, so it matches two_keys.
+			{"two_keys_one_repeated", [][]byte{pinned1, pinned2, pinned1}, 1},
 		}
 		for _, o := range orders {
 			digest := crypto.KeySetDigest(o.keys)
