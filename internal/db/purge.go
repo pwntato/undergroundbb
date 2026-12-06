@@ -98,9 +98,10 @@ type PurgeReport struct {
 // against MaxAccounts; a great many of them would crowd out new work.
 //
 // Order: for each test-only group, its posts' comments and reactions first,
-// then its other rows (the post rows are how the comments are found, so they
-// outlive them), and the account's own MEMBER# row last, because that row is
-// how the next run finds the group; then the user's other rows and invites,
+// then a DM's pair marker (only META names it, so META outlives it), then its
+// other rows (the post rows are how the comments are found, so they outlive
+// them), and the account's own MEMBER# row last, because that row is how the
+// next run finds the group; then the user's other rows and invites,
 // then the username claim, then PROFILE.
 // PROFILE is what the candidate query finds, so a run that dies partway is
 // finished by the next.
@@ -149,6 +150,9 @@ func (c *Client) PurgeTestAccounts(ctx context.Context, opts PurgeOptions) (Purg
 				groups = append(groups, g)
 				report.Groups++
 				report.Rows += len(g.threadRows) + len(g.rows) + 1 // + the member row
+				if g.pairPK != "" {
+					report.Rows++
+				}
 				for _, k := range g.threadRows {
 					plannedRows[keyID(k)] = true
 				}
@@ -198,10 +202,13 @@ func keyID(k map[string]types.AttributeValue) string {
 // groupPlan is one test-only group: every row but the account's own MEMBER#
 // row, which is deleted last. threadRows are the comments and reactions in the
 // POST# partitions of the group's posts; they go before the post rows, because
-// a post row is the only way to find them.
+// a post row is the only way to find them. pairPK is a DM's DMPAIR# marker
+// when it still names this group; it goes before META, the only row that
+// names it.
 type groupPlan struct {
 	id         string
 	threadRows []map[string]types.AttributeValue
+	pairPK     string
 	rows       []map[string]types.AttributeValue
 	memberKey  map[string]types.AttributeValue
 }
@@ -339,6 +346,9 @@ func (c *Client) planPurge(ctx context.Context, userID string, purgeable map[str
 				g.threadRows = append(g.threadRows, thread...)
 			}
 		}
+		if g.pairPK, err = c.dmPairNaming(ctx, gid); err != nil {
+			return plan, "", err
+		}
 		plan.groups = append(plan.groups, g)
 	}
 
@@ -419,6 +429,19 @@ func (c *Client) executePurge(ctx context.Context, plan purgePlan, now time.Time
 				return err
 			}
 		}
+		if g.pairPK != "" {
+			// Conditional, as ClearStaleDMPair is: a marker that has moved on to
+			// another group between the plan and now is not this group's to remove.
+			_, err := c.ddb.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+				TableName: aws.String(c.table), Key: dmPairKey(g.pairPK),
+				ConditionExpression:       aws.String("GroupID = :gid"),
+				ExpressionAttributeValues: map[string]types.AttributeValue{":gid": &types.AttributeValueMemberS{Value: g.id}},
+			})
+			var failed *types.ConditionalCheckFailedException
+			if err != nil && !errors.As(err, &failed) {
+				return err
+			}
+		}
 		if err := c.batchDelete(ctx, dedupeKeys(g.rows)); err != nil {
 			return err
 		}
@@ -492,6 +515,41 @@ func (c *Client) executePurge(ctx context.Context, plan purgePlan, now time.Time
 	}
 	_, err := c.ddb.UpdateItem(ctx, in)
 	return err
+}
+
+// dmPairNaming returns the DMPAIR# key of a DM group's pair marker when that
+// marker exists and still names the group, else "". The marker is in no
+// partition the purge otherwise reads, and META's DMPairPK is the only pointer
+// to it (a DM whose recipient never joined has no second MEMBER# row to derive
+// it from). A declined marker is removed too: the account it keeps out is the
+// one being purged.
+func (c *Client) dmPairNaming(ctx context.Context, groupID string) (string, error) {
+	meta, err := c.ddb.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:            aws.String(c.table),
+		Key:                  map[string]types.AttributeValue{"PK": &types.AttributeValueMemberS{Value: "GROUP#" + groupID}, "SK": &types.AttributeValueMemberS{Value: "META"}},
+		ProjectionExpression: aws.String("DMPairPK"),
+		ConsistentRead:       aws.Bool(true),
+	})
+	if err != nil {
+		return "", err
+	}
+	pairPK, _ := meta.Item["DMPairPK"].(*types.AttributeValueMemberS)
+	if pairPK == nil || pairPK.Value == "" {
+		return "", nil
+	}
+	pair, err := c.ddb.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:            aws.String(c.table),
+		Key:                  dmPairKey(pairPK.Value),
+		ProjectionExpression: aws.String("GroupID"),
+		ConsistentRead:       aws.Bool(true),
+	})
+	if err != nil {
+		return "", err
+	}
+	if gid, _ := pair.Item["GroupID"].(*types.AttributeValueMemberS); gid == nil || gid.Value != groupID {
+		return "", nil
+	}
+	return pairPK.Value, nil
 }
 
 // isTestProfile is the purge's test-account check: the flag, plus the reserved

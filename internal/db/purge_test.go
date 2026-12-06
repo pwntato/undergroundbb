@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -688,6 +689,7 @@ var purgeKnownPartitions = map[string]string{
 	"GROUP":    "purged whole when every member is a test account",
 	"INVITE":   "purged: invites the test user sent or was sent",
 	"POST":     "purged with its group: comments and reactions, before the post rows",
+	"DMPAIR":   "purged with its DM group, when the marker still names it, before META",
 }
 
 func TestEveryPartitionKindIsKnownToThePurge(t *testing.T) {
@@ -698,8 +700,12 @@ func TestEveryPartitionKindIsKnownToThePurge(t *testing.T) {
 	// "PK": ...Value: "X#" and PK: "X#" as written in the db package.
 	re := regexp.MustCompile(`(?:"(?:PK|:pk)":\s*&types\.AttributeValueMemberS\{Value:\s*|\bPK:\s*)"([A-Z]+)#"`)
 	found := map[string]string{}
-	// A partition built by a helper, as in "func PostPartition(id) string { return "POST#" + id }".
-	helper := regexp.MustCompile(`func \w*Partition\(\w+ string\) string \{ return "([A-Z]+)#"`)
+	// A partition built by a helper, as in "func PostPartition(id) string { return "POST#" + id }"
+	// or "func DMPairPK(a, b string) string { ...; return "DMPAIR#" + a + "#" + b }": any
+	// function named *Partition or *PK that returns a string, whatever its arguments, and
+	// whatever its body does before the return.
+	helper := regexp.MustCompile(`(?m)^func \w*(?:Partition|PK)\([^)]*\) string \{`)
+	helperReturn := regexp.MustCompile(`\breturn "([A-Z]+)#"`)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -708,7 +714,16 @@ func TestEveryPartitionKindIsKnownToThePurge(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range append(re.FindAllStringSubmatch(string(src), -1), helper.FindAllStringSubmatch(string(src), -1)...) {
+		matches := re.FindAllStringSubmatch(string(src), -1)
+		for _, loc := range helper.FindAllStringIndex(string(src), -1) {
+			// The body runs to the function's closing brace, the first "}" at the start of a line.
+			body := string(src[loc[1]:])
+			if end := strings.Index(body, "\n}"); end >= 0 {
+				body = body[:end]
+			}
+			matches = append(matches, helperReturn.FindAllStringSubmatch(body, -1)...)
+		}
+		for _, m := range matches {
 			if found[m[1]] == "" {
 				found[m[1]] = f
 			}
@@ -754,5 +769,185 @@ func TestPurgeRemovesTheSendersPendingPointerForADMToATestAccount(t *testing.T) 
 	}
 	if !itemExists(t, c, "GROUP#"+gid, "META") {
 		t.Error("the real sender's group was removed")
+	}
+}
+
+// putDM turns the group into a DM between a and b: META carries the pair key, written from
+// models.Group so its attribute name is the one CreateGroup writes, and the pair marker names
+// markerGroup (gid, or another group the pair has moved on to). It returns the marker's PK.
+func putDM(t *testing.T, c *Client, gid, a, b, markerGroup string) string {
+	t.Helper()
+	pairPK := DMPairPK(a, b)
+	meta, err := attributevalue.MarshalMap(models.Group{Record: models.Record{PK: "GROUP#" + gid, SK: "META", Type: "Group"}, GroupType: "dm", DMPairPK: pairPK})
+	if err != nil {
+		t.Fatal(err)
+	}
+	putRaw(t, c, meta)
+	pair, err := attributevalue.MarshalMap(models.DMPair{Record: models.Record{PK: pairPK, SK: "PAIR", Type: "DMPair"}, GroupID: markerGroup, SenderUserID: a, Status: models.DMPairActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	putRaw(t, c, pair)
+	t.Cleanup(func() { removePartitions(t, c, pairPK) })
+	return pairPK
+}
+
+// A DM between two test accounts: deleting the group must take its DMPAIR# marker too, or the
+// marker is left with nothing pointing at it (#418). The dry run counts it and deletes nothing.
+func TestPurgeRemovesThePairMarkerOfATestOnlyDM(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, gid)
+
+	dry := purgeOnly(a.UserID, b.UserID)
+	dry.DryRun = true
+	planned, err := c.PurgeTestAccounts(ctx, dry)
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if !itemExists(t, c, pairPK, "PAIR") {
+		t.Fatal("the dry run deleted the pair marker")
+	}
+	rep, err := c.PurgeTestAccounts(ctx, purgeOnly(a.UserID, b.UserID))
+	if err != nil {
+		t.Fatalf("PurgeTestAccounts: %v", err)
+	}
+	if itemExists(t, c, pairPK, "PAIR") {
+		t.Error("the DMPAIR# marker of the deleted DM survived")
+	}
+	if itemExists(t, c, "GROUP#"+gid, "META") {
+		t.Error("the DM itself survived")
+	}
+	if planned.Rows != rep.Rows {
+		t.Errorf("dry run counted %d rows, the real run %d", planned.Rows, rep.Rows)
+	}
+	// The same pair with a plain group: the DM's run deletes exactly one row more, the marker.
+	x, y := registerAccount(t, c, true), registerAccount(t, c, true)
+	putGroup(t, c, x.UserID, y.UserID)
+	plain, err := c.PurgeTestAccounts(ctx, purgeOnly(x.UserID, y.UserID))
+	if err != nil {
+		t.Fatalf("PurgeTestAccounts (plain group): %v", err)
+	}
+	if rep.Rows != plain.Rows+1 {
+		t.Errorf("Rows = %d, want %d (a plain group's %d plus the marker)", rep.Rows, plain.Rows+1, plain.Rows)
+	}
+}
+
+// A marker that names a different group belongs to a newer DM of the same pair: it is not the
+// deleted group's to remove.
+func TestPurgeLeavesAPairMarkerThatNamesAnotherGroup(t *testing.T) {
+	c := testClient(t)
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, newUserID(t))
+
+	dry := purgeOnly(a.UserID, b.UserID)
+	dry.DryRun = true
+	planned, err := c.PurgeTestAccounts(context.Background(), dry)
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	rep, err := c.PurgeTestAccounts(context.Background(), purgeOnly(a.UserID, b.UserID))
+	if err != nil {
+		t.Fatalf("PurgeTestAccounts: %v", err)
+	}
+	if !itemExists(t, c, pairPK, "PAIR") {
+		t.Error("a marker naming another group was removed")
+	}
+	if planned.Rows != rep.Rows {
+		t.Errorf("dry run counted %d rows, the real run %d (a marker it will not delete?)", planned.Rows, rep.Rows)
+	}
+}
+
+// A DM with a real member is never touched, its marker included.
+func TestPurgeLeavesThePairMarkerOfADMWithARealMember(t *testing.T) {
+	c := testClient(t)
+	testUser, realUser := registerAccount(t, c, true), registerAccount(t, c, false)
+	gid := putGroup(t, c, testUser.UserID, realUser.UserID)
+	pairPK := putDM(t, c, gid, testUser.UserID, realUser.UserID, gid)
+
+	if _, err := c.PurgeTestAccounts(context.Background(), purgeOnly(testUser.UserID)); err != nil {
+		t.Fatalf("PurgeTestAccounts: %v", err)
+	}
+	if !itemExists(t, c, pairPK, "PAIR") {
+		t.Error("the marker of a DM with a real member was removed")
+	}
+}
+
+// META is the only pointer to the marker, so a run stopped before the group's rows go must
+// leave META for the next run, which then removes the marker.
+func TestPurgeRemovesThePairMarkerAfterARunStoppedMidGroup(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, gid)
+
+	opts := purgeOnly(a.UserID, b.UserID)
+	stop := errors.New("simulated crash")
+	opts.afterThreadRows = func(string) error { return stop }
+	if _, err := c.PurgeTestAccounts(ctx, opts); !errors.Is(err, stop) {
+		t.Fatalf("err = %v, want the simulated crash", err)
+	}
+	if !itemExists(t, c, "GROUP#"+gid, "META") {
+		t.Fatal("META went before the run stopped")
+	}
+	if _, err := c.PurgeTestAccounts(ctx, purgeOnly(a.UserID, b.UserID)); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if itemExists(t, c, pairPK, "PAIR") {
+		t.Error("the marker survived the rerun")
+	}
+}
+
+// The pair starts a new DM after the plan read the marker: the delete is conditional, so the
+// newer DM's marker stays. The dry run never counts a marker that names another group.
+func TestPurgeLeavesAPairMarkerThatMovesOnDuringTheRun(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, gid)
+
+	newer := newUserID(t)
+	opts := purgeOnly(a.UserID, b.UserID)
+	opts.afterThreadRows = func(string) error {
+		pair, err := attributevalue.MarshalMap(models.DMPair{Record: models.Record{PK: pairPK, SK: "PAIR", Type: "DMPair"}, GroupID: newer, SenderUserID: a.UserID, Status: models.DMPairPending})
+		if err != nil {
+			return err
+		}
+		_, err = c.ddb.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(c.table), Item: pair})
+		return err
+	}
+	if _, err := c.PurgeTestAccounts(ctx, opts); err != nil {
+		t.Fatalf("PurgeTestAccounts: %v", err)
+	}
+	if !itemExists(t, c, pairPK, "PAIR") {
+		t.Error("the newer DM's marker was removed")
+	}
+}
+
+// Stopped after the group's rows and before the member row: META is gone, so the marker must
+// already be gone too, or nothing would ever point at it again.
+func TestPurgeRemovesThePairMarkerBeforeTheGroupRows(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, gid)
+
+	opts := purgeOnly(a.UserID, b.UserID)
+	stop := errors.New("simulated crash")
+	opts.beforeMemberRow = func(string) error { return stop }
+	if _, err := c.PurgeTestAccounts(ctx, opts); !errors.Is(err, stop) {
+		t.Fatalf("err = %v, want the simulated crash", err)
+	}
+	if itemExists(t, c, "GROUP#"+gid, "META") {
+		t.Fatal("setup: META should be gone when the run stops")
+	}
+	if itemExists(t, c, pairPK, "PAIR") {
+		t.Error("META is gone but the marker is not: no later run can find it")
 	}
 }
