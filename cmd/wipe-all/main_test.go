@@ -36,18 +36,20 @@ func TestDryRunFailsSafe(t *testing.T) {
 	}
 }
 
-// The table checks run before any AWS client exists, so these need no endpoint
-// and would fail the same way against real credentials.
+// The table checks run before any AWS client exists. Each case is still a dry
+// run aimed at a dead local endpoint, so a broken check can never reach a real
+// table through whatever credentials the shell running the tests holds.
 func TestRunRefusesWithoutAMatchingConfirmTable(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		env        map[string]string
 	}{
-		{"no table", "TABLE_NAME is not set", map[string]string{"CONFIRM_TABLE": "x", "WIPE_DRY_RUN": "false"}},
-		{"no confirm", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod", "WIPE_DRY_RUN": "false"}},
-		{"other table", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod", "CONFIRM_TABLE": "undergroundbb-staging", "WIPE_DRY_RUN": "false"}},
-		{"case differs", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod", "CONFIRM_TABLE": "UndergroundBB-prod", "WIPE_DRY_RUN": "false"}},
+		{"no table", "TABLE_NAME is not set", map[string]string{"CONFIRM_TABLE": "x"}},
+		{"no confirm", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod"}},
+		{"other table", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod", "CONFIRM_TABLE": "undergroundbb-staging"}},
+		{"case differs", "must equal TABLE_NAME", map[string]string{"TABLE_NAME": "undergroundbb-prod", "CONFIRM_TABLE": "UndergroundBB-prod"}},
 	} {
+		tc.env["DYNAMODB_ENDPOINT"] = "http://127.0.0.1:1"
 		_, err := run(context.Background(), env(tc.env))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want one containing %q", tc.name, err, tc.want)
