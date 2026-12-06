@@ -42,6 +42,19 @@ describe('keyChangeEvidence', () => {
     ).toBe('signed-rotation')
   })
 
+  // The common case: pinned at epoch 0, and the user has rotated twice since. Only the
+  // links up to the one after the pinned epoch make the pinned set.
+  it('stops at the rotation after the pinned epoch when there are more', () => {
+    expect(
+      keyChangeEvidence({
+        userId: USER,
+        pin: pinOf([k0], 0),
+        served: servedOf(k2),
+        changes: [link(k0, k1, 1), link(k1, k2, 2)],
+      }),
+    ).toBe('signed-rotation')
+  })
+
   it('does not depend on the order of the pinned keys', () => {
     expect(
       keyChangeEvidence({
