@@ -267,3 +267,70 @@ func TestRunWipesTheConfirmedTable(t *testing.T) {
 		t.Fatalf("real run = %+v, %v; want 9 deleted", rep, err)
 	}
 }
+
+// fakeWriter answers BatchWriteItem by handing back the first unprocessed[n]
+// requests of call n as unprocessed (none once the list runs out).
+type fakeWriter struct {
+	unprocessed []int
+	calls       int
+}
+
+func (f *fakeWriter) BatchWriteItem(_ context.Context, in *dynamodb.BatchWriteItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.BatchWriteItemOutput, error) {
+	out := &dynamodb.BatchWriteItemOutput{UnprocessedItems: map[string][]types.WriteRequest{}}
+	for table, reqs := range in.RequestItems {
+		if f.calls < len(f.unprocessed) {
+			out.UnprocessedItems[table] = reqs[:min(f.unprocessed[f.calls], len(reqs))]
+		}
+	}
+	f.calls++
+	return out, nil
+}
+
+func keysN(n int) []map[string]types.AttributeValue {
+	keys := make([]map[string]types.AttributeValue, n)
+	for i := range keys {
+		keys[i] = map[string]types.AttributeValue{"PK": s(fmt.Sprintf("USER#u%d", i)), "SK": s("PROFILE")}
+	}
+	return keys
+}
+
+// waits swaps retryWait for one that records the attempts it was asked about.
+func waits(t *testing.T) *[]int {
+	t.Helper()
+	var got []int
+	old := retryWait
+	retryWait = func(attempt int) time.Duration { got = append(got, attempt); return 0 }
+	t.Cleanup(func() { retryWait = old })
+	return &got
+}
+
+func TestBatchDeleteBacksOffBeforeEachRetry(t *testing.T) {
+	got := waits(t)
+	f := &fakeWriter{unprocessed: []int{10, 4}}
+	n, err := batchDelete(context.Background(), f, "t", keysN(25))
+	if err != nil || n != 25 || f.calls != 3 {
+		t.Fatalf("deleted %d in %d calls, err %v; want 25 in 3", n, f.calls, err)
+	}
+	if fmt.Sprint(*got) != "[1 2]" {
+		t.Fatalf("waited before attempts %v, want [1 2] (none before the first call)", *got)
+	}
+}
+
+func TestBatchDeleteGivesUpAfterFiveTries(t *testing.T) {
+	got := waits(t)
+	f := &fakeWriter{unprocessed: []int{25, 25, 25, 25, 25, 25}}
+	n, err := batchDelete(context.Background(), f, "t", keysN(30))
+	if err == nil || n != 0 || f.calls != 5 || len(*got) != 4 {
+		t.Fatalf("deleted %d in %d calls with %d waits, err %v; want an error after 5 calls and 4 waits", n, f.calls, len(*got), err)
+	}
+}
+
+func TestRetryWaitDoubles(t *testing.T) {
+	var got []time.Duration
+	for a := 1; a <= 4; a++ {
+		got = append(got, retryWait(a))
+	}
+	if fmt.Sprint(got) != "[50ms 100ms 200ms 400ms]" {
+		t.Fatalf("retryWait = %v", got)
+	}
+}

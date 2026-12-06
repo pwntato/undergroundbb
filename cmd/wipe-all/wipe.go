@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -127,9 +128,21 @@ func scanKeys(ctx context.Context, ddb *dynamodb.Client, table string) ([]map[st
 	}
 }
 
+// batchWriter is the one DynamoDB call batchDelete makes, so a test can stand
+// in for it: DynamoDB Local never returns unprocessed items.
+type batchWriter interface {
+	BatchWriteItem(context.Context, *dynamodb.BatchWriteItemInput, ...func(*dynamodb.Options)) (*dynamodb.BatchWriteItemOutput, error)
+}
+
+// retryWait is how long batchDelete waits before retry number attempt (1 to 4):
+// 50 ms doubling to 400 ms. Unprocessed items usually mean throttling, which an
+// immediate retry would hit again. A variable so tests need not wait.
+var retryWait = func(attempt int) time.Duration { return time.Duration(50<<(attempt-1)) * time.Millisecond }
+
 // batchDelete deletes the given keys, 25 per BatchWriteItem, retrying
-// unprocessed items a bounded number of times. It returns how many it deleted.
-func batchDelete(ctx context.Context, ddb *dynamodb.Client, table string, keys []map[string]types.AttributeValue) (int, error) {
+// unprocessed items with backoff a bounded number of times. It returns how many
+// it deleted.
+func batchDelete(ctx context.Context, ddb batchWriter, table string, keys []map[string]types.AttributeValue) (int, error) {
 	deleted := 0
 	for i := 0; i < len(keys); i += 25 {
 		end := min(i+25, len(keys))
@@ -140,6 +153,13 @@ func batchDelete(ctx context.Context, ddb *dynamodb.Client, table string, keys [
 		for attempt := 0; len(reqs) > 0; attempt++ {
 			if attempt == 5 {
 				return deleted, errors.New("unprocessed deletes after retries")
+			}
+			if attempt > 0 {
+				select {
+				case <-ctx.Done():
+					return deleted, ctx.Err()
+				case <-time.After(retryWait(attempt)):
+				}
 			}
 			res, err := ddb.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
 				RequestItems: map[string][]types.WriteRequest{table: reqs},
