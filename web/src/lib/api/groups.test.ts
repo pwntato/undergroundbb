@@ -109,7 +109,12 @@ describe('listGroups', () => {
     ]
     const fetchMock = vi.fn()
     for (const p of pages) {
-      fetchMock.mockResolvedValueOnce({ ok: true, status: 200, statusText: '', json: () => Promise.resolve(p) })
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: '',
+        json: () => Promise.resolve(p),
+      })
     }
     vi.stubGlobal('fetch', fetchMock)
 
