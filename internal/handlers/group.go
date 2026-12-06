@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -553,10 +554,22 @@ type groupListItem struct {
 	UnreadMore bool `json:"unreadMore,omitempty"`
 }
 
-// listGroupsResponse is the wire shape of GET /api/groups.
+// listGroupsResponse is the wire shape of GET /api/groups. NextCursor is
+// empty on the last page; pass it back as ?cursor= (#414).
 type listGroupsResponse struct {
-	Groups []groupListItem `json:"groups"`
+	Groups     []groupListItem `json:"groups"`
+	NextCursor string          `json:"nextCursor,omitempty"`
 }
+
+// The group list is paged (#414): every entry carries the caller's hybrid
+// wrap, and a private group's name and description ciphertexts can be 4 KB
+// each, so an unpaged list passed Lambda's 6 MB response limit at a few
+// thousand groups. A full page of the largest possible entries stays well
+// under it (TestListGroupsPagesPastTheResponseLimit).
+const (
+	defaultGroupPageSize = 200
+	maxGroupPageSize     = 200
+)
 
 // setDMFields marks a direct message and names the other person. The pair marker key on the
 // group's META is "DMPAIR#<lo>#<hi>" and is never rewritten, so it names the other person even
@@ -596,6 +609,10 @@ func setDMFields(entry *groupListEntry, g *models.Group, callerID string) {
 // changes and after a mark-read), because the same call serves login, Invites and Rotate keys,
 // which never show it. The count is decoration: if it
 // fails the groups are returned without counts rather than failing the list.
+//
+// One page at a time (#414): ?limit= (1 to maxGroupPageSize) and ?cursor=,
+// the nextCursor of the page before, as on GET /api/groups/{id}/members.
+// Unread counts cover the groups on the page.
 func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request) {
 	userID, ok := sessionUserID(r)
 	if !ok {
@@ -603,7 +620,22 @@ func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	memberships, groups, err := h.db.ListGroups(r.Context(), userID)
+	limit := defaultGroupPageSize
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxGroupPageSize {
+			WriteError(w, http.StatusBadRequest, "limit: must be between 1 and "+strconv.Itoa(maxGroupPageSize))
+			return
+		}
+		limit = n
+	}
+	cursor := r.URL.Query().Get("cursor")
+	if cursor != "" && !idgen.ValidUUID(cursor) {
+		WriteError(w, http.StatusBadRequest, "cursor: malformed")
+		return
+	}
+
+	memberships, groups, next, err := h.db.ListGroups(r.Context(), userID, cursor, limit)
 	if err != nil {
 		WriteInternalError(w, r, err, "could not list groups")
 		return
@@ -669,7 +701,7 @@ func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, item)
 	}
 
-	WriteJSON(w, http.StatusOK, listGroupsResponse{Groups: entries})
+	WriteJSON(w, http.StatusOK, listGroupsResponse{Groups: entries, NextCursor: next})
 }
 
 // maxExpirationDays bounds a group's expiration policy from above --

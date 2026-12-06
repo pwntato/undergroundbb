@@ -101,6 +101,65 @@ describe('listGroups', () => {
     expect(init.credentials).toBe('same-origin')
   })
 
+  it('follows nextCursor to the last page and returns every group (#414)', async () => {
+    const pages = [
+      { groups: [{ groupId: 'a' }, { groupId: 'b' }], nextCursor: 'b' },
+      { groups: [{ groupId: 'c' }], nextCursor: 'c' },
+      { groups: [{ groupId: 'd' }] },
+    ]
+    const fetchMock = vi.fn()
+    for (const p of pages) {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: '',
+        json: () => Promise.resolve(p),
+      })
+    }
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await listGroups({ unread: true })
+
+    expect(result.groups.map((g) => g.groupId)).toEqual(['a', 'b', 'c', 'd'])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/groups?unread=1',
+      '/api/groups?unread=1&cursor=b',
+      '/api/groups?unread=1&cursor=c',
+    ])
+  })
+
+  it('fails the whole list when a later page fails', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: '',
+        json: () => Promise.resolve({ groups: [{ groupId: 'a' }], nextCursor: 'a' }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        statusText: '',
+        json: () => Promise.resolve({ error: 'could not list groups' }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(listGroups()).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('stops on a cursor that repeats instead of looping', async () => {
+    stubFetch(200, { groups: [{ groupId: 'a' }], nextCursor: 'a' })
+
+    await expect(listGroups()).rejects.toMatchObject({ message: 'malformed response' })
+  })
+
+  it('rejects a page with no groups array', async () => {
+    stubFetch(200, { nextCursor: 'x' })
+
+    await expect(listGroups()).rejects.toMatchObject({ message: 'malformed response' })
+  })
+
   it('rejects with ApiError on a non-2xx response', async () => {
     stubFetch(401, { error: 'not authenticated' })
 

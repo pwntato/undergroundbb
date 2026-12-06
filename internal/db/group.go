@@ -399,18 +399,26 @@ var errBatchGetGroupMetasExhausted = errors.New("db: batchGetGroupMetas: exhaust
 // A brand-new user with no memberships gets back two empty, non-nil slices,
 // not an error -- this is the ordinary state for an account that has never
 // joined or created a group, not an anomaly.
-func (c *Client) ListGroups(ctx context.Context, userID string) ([]models.Membership, []models.Group, error) {
-	memberships, err := c.queryMembershipsByUser(ctx, userID)
+//
+// The list is paged (#414): one page holds at most limit groups in group-id
+// order, starting strictly after afterGroupID (empty for the first page).
+// next is the last group id the page read when more may follow, empty on the
+// last page. Like ListMembers' cursor it is a bare id, so a caller-supplied
+// cursor can only move within the caller's own memberships. next comes from
+// the memberships read, not the groups kept, so a page whose METAs all
+// vanished still moves the cursor on.
+func (c *Client) ListGroups(ctx context.Context, userID, afterGroupID string, limit int) ([]models.Membership, []models.Group, string, error) {
+	memberships, next, err := c.queryMembershipsPage(ctx, userID, afterGroupID, limit)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	if len(memberships) == 0 {
-		return []models.Membership{}, []models.Group{}, nil
+		return []models.Membership{}, []models.Group{}, next, nil
 	}
 
 	groupsByID, err := c.batchGetGroupMetas(ctx, membershipGroupIDs(memberships))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 
 	groups := make([]models.Group, 0, len(memberships))
@@ -421,7 +429,55 @@ func (c *Client) ListGroups(ctx context.Context, userID string) ([]models.Member
 			groups = append(groups, g)
 		}
 	}
-	return kept, groups, nil
+	return kept, groups, next, nil
+}
+
+// queryMembershipsPage reads one page of the caller's memberships from GSI1,
+// with queryMembershipsByUser's GSI1SK "GROUP#" filter (see its comment for
+// why the filter matters), in the same limit+1 shape as listMembers.
+func (c *Client) queryMembershipsPage(ctx context.Context, userID, afterGroupID string, limit int) ([]models.Membership, string, error) {
+	in := &dynamodb.QueryInput{
+		TableName:              aws.String(c.table),
+		IndexName:              aws.String("GSI1"),
+		KeyConditionExpression: aws.String("GSI1PK = :pk AND begins_with(GSI1SK, :sk)"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":pk": &types.AttributeValueMemberS{Value: "USER#" + userID},
+			":sk": &types.AttributeValueMemberS{Value: "GROUP#"},
+		},
+		// One extra row tells us whether another page exists, so the last page
+		// never carries a cursor that leads to an empty one.
+		Limit: aws.Int32(int32(limit + 1)),
+	}
+	if afterGroupID != "" {
+		// A GSI start key names the index keys and the table keys of the row to
+		// start after. The row need not exist any more (the caller may have left
+		// that group between pages): DynamoDB only uses it as a position.
+		in.ExclusiveStartKey = map[string]types.AttributeValue{
+			"GSI1PK": &types.AttributeValueMemberS{Value: "USER#" + userID},
+			"GSI1SK": &types.AttributeValueMemberS{Value: "GROUP#" + afterGroupID},
+			"PK":     &types.AttributeValueMemberS{Value: "GROUP#" + afterGroupID},
+			"SK":     &types.AttributeValueMemberS{Value: "MEMBER#" + userID},
+		}
+	}
+	out, err := c.ddb.Query(ctx, in)
+	if err != nil {
+		return nil, "", fmt.Errorf("db: list groups: %w", err)
+	}
+	var memberships []models.Membership
+	if err := attributevalue.UnmarshalListOfMaps(out.Items, &memberships); err != nil {
+		return nil, "", fmt.Errorf("db: unmarshal memberships: %w", err)
+	}
+	next := ""
+	switch {
+	case len(memberships) > limit:
+		memberships = memberships[:limit]
+		next = groupIDFromMembership(memberships[limit-1])
+	case len(out.LastEvaluatedKey) > 0 && len(memberships) > 0:
+		// A query stops at 1 MB however high Limit is, and says so only through
+		// LastEvaluatedKey; without this a short page would look like the end.
+		next = groupIDFromMembership(memberships[len(memberships)-1])
+	}
+	return memberships, next, nil
 }
 
 // ListMemberGroupIDs returns the ids of the groups userID belongs to: the one GSI1 Query and none of

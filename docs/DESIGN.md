@@ -2760,6 +2760,14 @@ encrypted under, and a member who joined after rotations may need a `GENKEY#` ra
 it. So the sidebar is `O(the user's groups)`, not `O(table)` — nothing scans, and the headline claim
 holds — but the bound is the number that actually grows in use.
 
+`GET /api/groups` serves that list a page at a time (#414): `limit` (default and most 200) and
+`cursor`, the `nextCursor` of the page before, a group id, as on `GET /api/groups/{id}/members`. Every
+entry carries the caller's hybrid wrap, and a private group's name and description ciphertexts can be
+4 KB each, so one unpaged response passed Lambda's 6 MB limit at a few thousand groups; a full page of
+the largest entries is about 3 MB. The web client follows the pages to the end, so login, Home,
+Invites and Rotate keys still see every group, and a failed page fails the whole list rather than
+letting a rotation skip groups. `?unread=1` counts the groups on each page.
+
 **Client-side caching of names and unwrapped generation keys is what makes that acceptable**, the
 same answer the chain walk already gets. The tempting alternative is wrong here in a way worth
 naming: denormalizing the name onto each membership item would mean N copies of a ciphertext that

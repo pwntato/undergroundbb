@@ -156,14 +156,38 @@ export interface ListGroupsResponse {
  * every other endpoint in this file; unlike them, this is the one GET here,
  * so it doesn't fit putOrPostJSON's POST/PUT shape and calls fetch directly
  * instead, reusing the same handleJSON error handling.
+ *
+ * The server pages the list (#414) and this follows `nextCursor` to the end,
+ * so every caller (login, Home, Invites, Rotate keys) still gets the whole
+ * list. A page that fails fails the call: a partial list would let key
+ * rotation skip groups.
  */
 export async function listGroups(
   opts: { readonly unread?: boolean } = {},
 ): Promise<ListGroupsResponse> {
-  const res = await fetch(opts.unread ? '/api/groups?unread=1' : '/api/groups', {
-    credentials: 'same-origin',
-  })
-  return handleJSON<ListGroupsResponse>(res)
+  const groups: ListedGroup[] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  for (;;) {
+    const params = new URLSearchParams()
+    if (opts.unread) params.set('unread', '1')
+    if (cursor !== '') params.set('cursor', cursor)
+    const query = params.toString()
+    const res = await fetch(query === '' ? '/api/groups' : `/api/groups?${query}`, {
+      credentials: 'same-origin',
+    })
+    const page = await handleJSON<{ groups?: unknown; nextCursor?: unknown }>(res)
+    if (!Array.isArray(page.groups)) throw new ApiError(res.status, 'malformed response')
+    groups.push(...(page.groups as ListedGroup[]))
+    const next = page.nextCursor
+    if (next === undefined || next === '') return { groups }
+    // A cursor that repeats would loop forever.
+    if (typeof next !== 'string' || seen.has(next)) {
+      throw new ApiError(res.status, 'malformed response')
+    }
+    seen.add(next)
+    cursor = next
+  }
 }
 
 /**
