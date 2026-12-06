@@ -7,7 +7,7 @@ import { bytesToBase64 } from '@/lib/crypto/base64'
 import { SigningContext } from '@/lib/crypto/signing-context'
 import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { signedPayload } from '@/lib/crypto/payload'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import type { OpenedPost } from '@/lib/crypto/worker-protocol'
 import {
   isDeletedPost,
@@ -17,6 +17,7 @@ import {
   type PostView,
 } from './runListPosts'
 import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const GROUP = 'a0000000-0000-4000-8000-000000000001'
 const ME = 'b0000000-0000-4000-8000-000000000002'
@@ -47,10 +48,18 @@ function detailOf(id: string, key: CompositeSigningKey, username: string): UserD
 }
 
 function pinOf(id: string, key: CompositeSigningKey, signer: CompositeSigningKey = me): PinRecord {
-  const payload = pinPayload(ME, id, me.publicKey, WRAP, [key.publicKey], 0, '2026-10-01')
+  const payload = pinPayload(
+    ME,
+    id,
+    me.publicKey,
+    WRAP,
+    keySetDigest([key.publicKey]),
+    0,
+    '2026-10-01',
+  )
   return {
     pinnedUserId: id,
-    signingPublicKeys: [b64(key.publicKey)],
+    signingKeySetDigest: pinDigestB64([b64(key.publicKey)]),
     wrappingPublicKey: b64(WRAP),
     pinnerSigningPublicKey: b64(me.publicKey),
     signature: b64(compositeSign(signer, SigningContext.Pin, payload)),

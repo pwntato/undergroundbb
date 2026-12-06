@@ -310,6 +310,7 @@ export interface SignPinRequest {
 }
 
 export interface SignPinResult {
+  readonly signingKeySetDigest: string
   readonly pinnerSigningPublicKey: string
   readonly signature: string
   readonly keyEpoch: number

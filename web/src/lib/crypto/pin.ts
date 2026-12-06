@@ -2,8 +2,9 @@
 //
 // A pin is the pinning user's own signed record of the key set they saw for
 // another user: that user's current X-Wing wrapping key and every composite
-// signing key they have held (current and superseded), as a SET. PIN# rows
-// live on the server, so the signature is the only thing that makes them
+// signing key they have held (current and superseded), as a SET, signed as its
+// keySetDigest so a pin is one size however often that user rotates (#404).
+// PIN# rows live on the server, so the signature is the only thing that makes them
 // trustworthy: a pin that does not verify is not a pin.
 //
 // evaluatePin is pure and never throws on malformed input. It answers one
@@ -31,6 +32,7 @@
 // and this returns first-sight. DESIGN.md states that limit; it is not closed
 // here.
 
+import { sha256 } from '@noble/hashes/sha2.js'
 import { base64ToBytes } from './base64.js'
 import { COMPOSITE_PUBLIC_KEY_SIZE } from './composite.js'
 import { SigningContext } from './signing-context.js'
@@ -55,24 +57,37 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0
 }
 
+export const KEY_SET_DIGEST_SIZE = 32
+
+/**
+ * The digest a pin signs in place of a user's signing keys: SHA-256 over the
+ * key count (decimal) and the keys sorted bytewise, length-prefixed. Must match
+ * internal/crypto/pin.go's KeySetDigest byte-for-byte (pinned by the shared
+ * vectors). The keys are a set, so order does not matter; pass them deduped
+ * (servedSigningKeySet does), as the count is hashed.
+ */
+export function keySetDigest(signingKeys: readonly Uint8Array[]): Uint8Array {
+  const sorted = [...signingKeys].sort(compareBytes)
+  return sha256(lengthPrefixedConcat([encoder.encode(String(sorted.length)), ...sorted]))
+}
+
 /**
  * Builds the canonical byte string a PIN# signature covers. Must match
  * internal/crypto/pin.go's PinPayload byte-for-byte (pinned by the shared
- * vectors). signingKeys is a set: it is sorted bytewise, so order does not
- * matter. utcDay is the UTC day signed (YYYY-MM-DD) and pinnedKeyEpoch the
- * pinned user's KeyEpoch the pinner saw (#62). Sign under SigningContext.Pin
- * (v2). Never change this once a real pin exists.
+ * vectors). keySetDigest is keySetDigest() of the pinned user's signing keys.
+ * utcDay is the UTC day signed (YYYY-MM-DD) and pinnedKeyEpoch the pinned
+ * user's KeyEpoch the pinner saw (#62). Sign under SigningContext.Pin (v3).
+ * Never change this once a real pin exists.
  */
 export function pinPayload(
   pinnerUUID: string,
   pinnedUUID: string,
   pinnerSigningPublicKey: Uint8Array,
   wrappingPublicKey: Uint8Array,
-  signingKeys: readonly Uint8Array[],
+  keySetDigest: Uint8Array,
   pinnedKeyEpoch: number,
   utcDay: string,
 ): Uint8Array {
-  const sorted = [...signingKeys].sort(compareBytes)
   return lengthPrefixedConcat([
     encoder.encode(pinnerUUID),
     encoder.encode(pinnedUUID),
@@ -80,15 +95,15 @@ export function pinPayload(
     wrappingPublicKey,
     encoder.encode(utcDay),
     encoder.encode(String(pinnedKeyEpoch)),
-    encoder.encode(String(sorted.length)),
-    ...sorted,
+    keySetDigest,
   ])
 }
 
-/** A pin as served by GET /api/pins (all keys base64). */
+/** A pin as served by GET /api/pins (all bytes base64). */
 export interface PinRecord {
   readonly pinnedUserId: string
-  readonly signingPublicKeys: readonly string[]
+  /** keySetDigest of the pinned user's signing keys as the pinner saw them. */
+  readonly signingKeySetDigest: string
   readonly wrappingPublicKey: string
   readonly pinnerSigningPublicKey: string
   readonly signature: string
@@ -137,10 +152,6 @@ function keySet(keys: readonly string[]): Uint8Array[] | null {
   return out
 }
 
-function sameSet(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolean {
-  return a.length === b.length && a.every((x) => b.some((y) => bytesEqual(x, y)))
-}
-
 /**
  * The signing keys a served projection claims, current plus superseded, as a
  * deduped set of decoded keys: exactly what a pin of this user signs and what
@@ -174,8 +185,8 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
   const signer = decode(pin.pinnerSigningPublicKey)
   const wrapping = decode(pin.wrappingPublicKey)
   const signature = decode(pin.signature)
-  const pinnedKeys = keySet(pin.signingPublicKeys)
-  if (!signer || !wrapping || !signature || !pinnedKeys || pinnedKeys.length === 0) {
+  const pinnedDigest = decode(pin.signingKeySetDigest)
+  if (!signer || !wrapping || !signature || pinnedDigest?.length !== KEY_SET_DIGEST_SIZE) {
     return 'bad-signature'
   }
   if (!Number.isSafeInteger(pin.keyEpoch) || pin.keyEpoch < 0 || !isUtcDay(pin.signedDay)) {
@@ -203,7 +214,7 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
     pinnedUserId,
     signer,
     wrapping,
-    pinnedKeys,
+    pinnedDigest,
     pin.keyEpoch,
     pin.signedDay,
   )
@@ -219,7 +230,7 @@ export function evaluatePin(input: EvaluatePinInput): PinVerdict {
   if (!servedKeys || !servedWrapping) return 'mismatch'
   if (
     served.keyEpoch !== pin.keyEpoch ||
-    !sameSet(pinnedKeys, servedKeys) ||
+    !bytesEqual(pinnedDigest, keySetDigest(servedKeys)) ||
     !bytesEqual(wrapping, servedWrapping)
   ) {
     return 'mismatch'

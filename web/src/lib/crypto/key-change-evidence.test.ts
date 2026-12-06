@@ -3,14 +3,16 @@ import { bytesToBase64 } from './base64'
 import { keyChangeEvidence } from './key-change-evidence'
 import { makeKeyChange } from './own-history.testkit'
 import { testSigningKey } from './identity.testkit.js'
+import { pinDigestB64 } from './pin.testkit.js'
 
 const USER = 'b0000000-0000-4000-8000-000000000002'
 const k0 = testSigningKey()
 const k1 = testSigningKey()
 const k2 = testSigningKey()
 const b64 = bytesToBase64
-const pinOf = (key: { publicKey: Uint8Array }, keyEpoch: number) => ({
-  signingPublicKeys: [b64(key.publicKey)],
+// A pin at keyEpoch covers every key the user held then, as a set.
+const pinOf = (keys: readonly { publicKey: Uint8Array }[], keyEpoch: number) => ({
+  signingKeySetDigest: pinDigestB64(keys.map((k) => b64(k.publicKey))),
   keyEpoch,
 })
 const servedOf = (key: { publicKey: Uint8Array }) => ({ signingPublicKey: b64(key.publicKey) })
@@ -22,7 +24,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: pinOf(k0, 0),
+        pin: pinOf([k0], 0),
         served: servedOf(k1),
         changes: [link(k0, k1, 1)],
       }),
@@ -33,7 +35,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: pinOf(k1, 1),
+        pin: pinOf([k0, k1], 1),
         served: servedOf(k2),
         changes: [link(k0, k1, 1), link(k1, k2, 2)],
       }),
@@ -41,15 +43,25 @@ describe('keyChangeEvidence', () => {
   })
 
   it('does not depend on the order of the pinned keys', () => {
-    const pin = { signingPublicKeys: [b64(k2.publicKey), b64(k1.publicKey)], keyEpoch: 1 }
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin,
+        pin: pinOf([k1, k0], 1),
         served: servedOf(k2),
         changes: [link(k0, k1, 1), link(k1, k2, 2)],
       }),
     ).toBe('signed-rotation')
+  })
+
+  // #404: the pin signs a digest of the whole set, so the chain must account for
+  // exactly that set at the pinned epoch, not just share its current key.
+  it('has no link when the pinned set is not the one the chain held at that epoch', () => {
+    const changes = [link(k0, k1, 1), link(k1, k2, 2)]
+    for (const keys of [[k1], [k0, k1, k2]]) {
+      expect(
+        keyChangeEvidence({ userId: USER, pin: pinOf(keys, 1), served: servedOf(k2), changes }),
+      ).toBe('no-link')
+    }
   })
 
   it('has no link when the keys changed without a signature from the saved ones', () => {
@@ -57,13 +69,13 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: pinOf(k0, 0),
+        pin: pinOf([k0], 0),
         served: servedOf(k2),
         changes: [link(k1, k2, 1)],
       }),
     ).toBe('no-link')
     expect(
-      keyChangeEvidence({ userId: USER, pin: pinOf(k0, 0), served: servedOf(k0), changes: [] }),
+      keyChangeEvidence({ userId: USER, pin: pinOf([k0], 0), served: servedOf(k0), changes: [] }),
     ).toBe('no-link')
   })
 
@@ -72,7 +84,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: pinOf(k0, 0),
+        pin: pinOf([k0], 0),
         served: servedOf(k1),
         changes: [tampered],
       }),
@@ -80,7 +92,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: pinOf(k0, 0),
+        pin: pinOf([k0], 0),
         served: servedOf(k2),
         changes: [link(k0, k1, 1)],
       }),
@@ -89,7 +101,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: 'c0000000-0000-4000-8000-000000000003',
-        pin: pinOf(k0, 0),
+        pin: pinOf([k0], 0),
         served: servedOf(k1),
         changes: [link(k0, k1, 1)],
       }),
@@ -100,7 +112,7 @@ describe('keyChangeEvidence', () => {
     expect(
       keyChangeEvidence({
         userId: USER,
-        pin: { signingPublicKeys: ['!!'], keyEpoch: 0 },
+        pin: { signingKeySetDigest: '!!', keyEpoch: 0 },
         served: servedOf(k1),
         changes: [link(k0, k1, 1)],
       }),

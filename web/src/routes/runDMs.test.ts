@@ -7,7 +7,7 @@ import { SigningContext } from '@/lib/crypto/signing-context'
 import { type CompositeSigningKey, compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { admissionPayload } from '@/lib/crypto/group'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { CLOCK_SKEW_MESSAGE } from './replyState'
 import {
   acceptDMFailureMessage,
@@ -24,6 +24,7 @@ import {
   type StartDMDeps,
 } from './runDMs'
 import { breakMLDSAHalf, testSigningKey, testWrappingKey } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const GROUP = '11111111-1111-4111-8111-111111111111'
 const ME = '22222222-2222-4222-8222-222222222222'
@@ -82,14 +83,14 @@ function pinOf(p: Person, userId: string, keyEpoch = 0): PinRecord {
       userId,
       me.signing.publicKey,
       p.xRaw,
-      [p.signing.publicKey],
+      keySetDigest([p.signing.publicKey]),
       keyEpoch,
       signedDay,
     ),
   )
   return {
     pinnedUserId: userId,
-    signingPublicKeys: [p.edB64],
+    signingKeySetDigest: pinDigestB64([p.edB64]),
     wrappingPublicKey: p.xB64,
     pinnerSigningPublicKey: mePub,
     signature: bytesToBase64(sig),

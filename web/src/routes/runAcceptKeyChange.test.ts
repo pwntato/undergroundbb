@@ -6,7 +6,7 @@ import { SigningContext } from '@/lib/crypto/signing-context'
 import { compositeSign } from '@/lib/crypto/composite'
 import { fingerprint } from '@/lib/crypto/fingerprint'
 import { makeKeyChange } from '@/lib/crypto/own-history.testkit'
-import { pinPayload, type PinRecord } from '@/lib/crypto/pin'
+import { keySetDigest, pinPayload, type PinRecord } from '@/lib/crypto/pin'
 import { wrapRecordPayload } from '@/lib/crypto/group'
 import type { MemberEntry } from '@/lib/api/groups'
 import {
@@ -18,6 +18,7 @@ import {
   type AcceptKeyChangeDeps,
 } from './runAcceptKeyChange'
 import { fixedWrappingPublicKey, testSigningKey } from '@/lib/crypto/identity.testkit'
+import { pinDigestB64 } from '@/lib/crypto/pin.testkit'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const X = 'b0000000-0000-4000-8000-000000000002'
@@ -35,10 +36,18 @@ function pinOf(
   keyEpoch: number,
   signer = me,
 ): PinRecord {
-  const payload = pinPayload(ME, X, me.publicKey, wrapping, [key.publicKey], keyEpoch, '2026-10-01')
+  const payload = pinPayload(
+    ME,
+    X,
+    me.publicKey,
+    wrapping,
+    keySetDigest([key.publicKey]),
+    keyEpoch,
+    '2026-10-01',
+  )
   return {
     pinnedUserId: X,
-    signingPublicKeys: [b64(key.publicKey)],
+    signingKeySetDigest: pinDigestB64([b64(key.publicKey)]),
     wrappingPublicKey: b64(wrapping),
     pinnerSigningPublicKey: b64(me.publicKey),
     signature: b64(compositeSign(signer, SigningContext.Pin, payload)),
@@ -284,10 +293,18 @@ describe('who wrapped their entry (#280)', () => {
 
   // The caller's own signed pin of ADMIN's keys (epoch 0), the anchor a record is checked against.
   function pinOfAdmin(key: { publicKey: Uint8Array }): PinRecord {
-    const payload = pinPayload(ME, ADMIN, me.publicKey, WRAP_OLD, [key.publicKey], 0, '2026-10-01')
+    const payload = pinPayload(
+      ME,
+      ADMIN,
+      me.publicKey,
+      WRAP_OLD,
+      keySetDigest([key.publicKey]),
+      0,
+      '2026-10-01',
+    )
     return {
       pinnedUserId: ADMIN,
-      signingPublicKeys: [b64(key.publicKey)],
+      signingKeySetDigest: pinDigestB64([b64(key.publicKey)]),
       wrappingPublicKey: b64(WRAP_OLD),
       pinnerSigningPublicKey: b64(me.publicKey),
       signature: b64(compositeSign(me, SigningContext.Pin, payload)),

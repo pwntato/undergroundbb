@@ -14,7 +14,7 @@ export const SigningContext = {
   RoleGrant: 'underground-bb:role-grant:v1',
   Invite: 'underground-bb:invite:v1',
   TrustAnchor: 'underground-bb:trust-anchor:v1',
-  Pin: 'underground-bb:pin:v2',
+  Pin: 'underground-bb:pin:v3',
   Verification: 'underground-bb:verification:v2',
   SuccessorDesignation: 'underground-bb:successor-designation:v1',
   SuccessorClaim: 'underground-bb:successor-claim:v1',

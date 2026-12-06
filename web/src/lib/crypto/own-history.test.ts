@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { bytesToBase64 } from './base64.js'
 import { SigningContext } from './signing-context.js'
 import { compositeSign } from './composite.js'
-import { evaluatePin, pinPayload, type PinRecord } from './pin.js'
+import { evaluatePin, keySetDigest, pinPayload, type PinRecord } from './pin.js'
 import {
   evaluateVerification,
   verificationPayload,
@@ -21,6 +21,7 @@ import {
 import { keysOnDay } from './grant-chain.js'
 import { makeKeyChange, rowId, wrapForEpoch } from './own-history.testkit.js'
 import { breakMLDSAHalf, fixedWrappingPublicKey, testSigningKey } from './identity.testkit.js'
+import { pinDigestB64 } from './pin.testkit.js'
 
 const ME = 'a0000000-0000-4000-8000-000000000001'
 const BOB = 'b0000000-0000-4000-8000-000000000002'
@@ -33,12 +34,20 @@ const k2 = testSigningKey()
 const bobKey = testSigningKey()
 
 function pinBy(signer: typeof k0, day: string): { pin: PinRecord; id: Uint8Array } {
-  const payload = pinPayload(ME, BOB, signer.publicKey, wrap, [bobKey.publicKey], 0, day)
+  const payload = pinPayload(
+    ME,
+    BOB,
+    signer.publicKey,
+    wrap,
+    keySetDigest([bobKey.publicKey]),
+    0,
+    day,
+  )
   const signature = compositeSign(signer, SigningContext.Pin, payload)
   return {
     pin: {
       pinnedUserId: BOB,
-      signingPublicKeys: [b64(bobKey.publicKey)],
+      signingKeySetDigest: pinDigestB64([b64(bobKey.publicKey)]),
       wrappingPublicKey: b64(wrap),
       pinnerSigningPublicKey: b64(signer.publicKey),
       signature: b64(signature),
@@ -346,7 +355,7 @@ describe('evaluatePin with a superseded signer', () => {
 
   it('still verifies the signature itself (a listed row with a bad signature)', () => {
     const { pin, h } = history(true)
-    const broken = { ...pin, signingPublicKeys: [b64(testSigningKey().publicKey)] }
+    const broken = { ...pin, signingKeySetDigest: pinDigestB64([b64(testSigningKey().publicKey)]) }
     expect(evaluatePin({ ...base, pin: broken, pinnerHistory: h })).toBe('bad-signature')
   })
 
