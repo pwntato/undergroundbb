@@ -3812,7 +3812,7 @@ admin, or sit in a group real users belong to. The purge therefore never touches
 real member, and never raw-deletes a membership (leaving needs the user's own signature, which the
 server cannot produce). A group whose members are all test accounts is deleted whole, including the
 comments and reactions in its posts' `POST#<pid>` partitions, which are deleted first because the
-post rows are how a rerun finds them. A test account that is also in a group with a real member is
+post rows are how a rerun finds them, and, for a DM, its `DMPAIR#<lo>#<hi>` pair marker when the marker still names that group, deleted before `META` because `META` is the only row that names it. A test account that is also in a group with a real member is
 still removed, but that one membership row stays: the "member whose profile is deleted" state
 described under account deletion, which an admin clears with the ordinary removal flow. A test
 account cannot be given a role in a real group without a real admin's signature, so this should be
