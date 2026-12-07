@@ -792,6 +792,18 @@ func putDM(t *testing.T, c *Client, gid, a, b, markerGroup string) string {
 	return pairPK
 }
 
+// plainGroupPurgeRows is what purging two test accounts sharing a plain (non-DM) group reports.
+func plainGroupPurgeRows(t *testing.T, c *Client) int {
+	t.Helper()
+	x, y := registerAccount(t, c, true), registerAccount(t, c, true)
+	putGroup(t, c, x.UserID, y.UserID)
+	rep, err := c.PurgeTestAccounts(context.Background(), purgeOnly(x.UserID, y.UserID))
+	if err != nil {
+		t.Fatalf("PurgeTestAccounts (plain group): %v", err)
+	}
+	return rep.Rows
+}
+
 // A DM between two test accounts: deleting the group must take its DMPAIR# marker too, or the
 // marker is left with nothing pointing at it (#418). The dry run counts it and deletes nothing.
 func TestPurgeRemovesThePairMarkerOfATestOnlyDM(t *testing.T) {
@@ -823,15 +835,9 @@ func TestPurgeRemovesThePairMarkerOfATestOnlyDM(t *testing.T) {
 	if planned.Rows != rep.Rows {
 		t.Errorf("dry run counted %d rows, the real run %d", planned.Rows, rep.Rows)
 	}
-	// The same pair with a plain group: the DM's run deletes exactly one row more, the marker.
-	x, y := registerAccount(t, c, true), registerAccount(t, c, true)
-	putGroup(t, c, x.UserID, y.UserID)
-	plain, err := c.PurgeTestAccounts(ctx, purgeOnly(x.UserID, y.UserID))
-	if err != nil {
-		t.Fatalf("PurgeTestAccounts (plain group): %v", err)
-	}
-	if rep.Rows != plain.Rows+1 {
-		t.Errorf("Rows = %d, want %d (a plain group's %d plus the marker)", rep.Rows, plain.Rows+1, plain.Rows)
+	// The DM's run deletes exactly one row more than a plain group's, the marker.
+	if plain := plainGroupPurgeRows(t, c); rep.Rows != plain+1 {
+		t.Errorf("Rows = %d, want %d (a plain group's %d plus the marker)", rep.Rows, plain+1, plain)
 	}
 }
 
@@ -856,8 +862,9 @@ func TestPurgeLeavesAPairMarkerThatNamesAnotherGroup(t *testing.T) {
 	if !itemExists(t, c, pairPK, "PAIR") {
 		t.Error("a marker naming another group was removed")
 	}
-	if planned.Rows != rep.Rows {
-		t.Errorf("dry run counted %d rows, the real run %d (a marker it will not delete?)", planned.Rows, rep.Rows)
+	// Neither run may count the marker it does not delete.
+	if plain := plainGroupPurgeRows(t, c); planned.Rows != plain || rep.Rows != plain {
+		t.Errorf("dry run counted %d rows, the real run %d, want a plain group's %d", planned.Rows, rep.Rows, plain)
 	}
 }
 
