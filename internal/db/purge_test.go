@@ -958,3 +958,33 @@ func TestPurgeRemovesThePairMarkerBeforeTheGroupRows(t *testing.T) {
 		t.Error("META is gone but the marker is not: no later run can find it")
 	}
 }
+
+// A DM someone has left: leaving removes the marker but META keeps its DMPairPK, so the purge
+// reads a key that points at nothing. Neither run may count a marker that is not there.
+func TestPurgeDoesNotCountAPairMarkerThatIsAlreadyGone(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := registerAccount(t, c, true), registerAccount(t, c, true)
+	gid := putGroup(t, c, a.UserID, b.UserID)
+	pairPK := putDM(t, c, gid, a.UserID, b.UserID, gid)
+	if _, err := c.ddb.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String(c.table), Key: dmPairKey(pairPK)}); err != nil {
+		t.Fatal(err)
+	}
+
+	dry := purgeOnly(a.UserID, b.UserID)
+	dry.DryRun = true
+	planned, err := c.PurgeTestAccounts(ctx, dry)
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	rep, err := c.PurgeTestAccounts(ctx, purgeOnly(a.UserID, b.UserID))
+	if err != nil {
+		t.Fatalf("PurgeTestAccounts: %v", err)
+	}
+	if itemExists(t, c, "GROUP#"+gid, "META") {
+		t.Error("the DM itself survived")
+	}
+	if plain := plainGroupPurgeRows(t, c); planned.Rows != plain || rep.Rows != plain {
+		t.Errorf("dry run counted %d rows, the real run %d, want a plain group's %d", planned.Rows, rep.Rows, plain)
+	}
+}
